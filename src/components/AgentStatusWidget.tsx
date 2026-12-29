@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import type {
   GenesysQueue,
   GenesysRoutingSkill,
@@ -16,26 +15,17 @@ interface Props {
   skills: GenesysRoutingSkill[];
 }
 
-const PRESENCE_OPTIONS: { label: string; tone: BadgeTone; dotClass: string }[] = [
-  { label: "Available", tone: "emerald", dotClass: "dot-emerald" },
-  { label: "On Queue", tone: "teal", dotClass: "dot-teal" },
-  { label: "Busy", tone: "rose", dotClass: "dot-rose" },
-  { label: "Break", tone: "amber", dotClass: "dot-amber" },
-];
+function presenceTone(systemPresence: string): BadgeTone {
+  const normalized = systemPresence.toLowerCase();
+  if (normalized.includes("queue")) return "teal";
+  if (normalized.includes("avail")) return "emerald";
+  if (normalized.includes("busy") || normalized.includes("away")) return "rose";
+  if (normalized.includes("break") || normalized.includes("meal")) return "amber";
+  return "slate";
+}
 
 export function AgentStatusWidget({ user, presence, routingStatus, queues, skills }: Props) {
-  const initialPresence = presence?.presenceDefinition?.systemPresence ?? "On Queue";
-  const [selectedPresence, setSelectedPresence] = useState(initialPresence);
-
-  useEffect(() => {
-    if (presence?.presenceDefinition?.systemPresence) {
-      setSelectedPresence(presence.presenceDefinition.systemPresence);
-    }
-  }, [presence?.presenceDefinition?.systemPresence]);
-
-  const currentTone =
-    PRESENCE_OPTIONS.find((o) => o.label.toLowerCase() === selectedPresence.toLowerCase())?.tone ??
-    "emerald";
+  const systemPresence = presence?.presenceDefinition?.systemPresence ?? "—";
 
   return (
     <div>
@@ -43,38 +33,21 @@ export function AgentStatusWidget({ user, presence, routingStatus, queues, skill
         <div className="kpi-box">
           <div className="kpi-label">Presence</div>
           <div className="agent-badge-wrap">
-            <Badge tone={currentTone}>{selectedPresence}</Badge>
+            <Badge tone={presenceTone(systemPresence)}>{systemPresence}</Badge>
           </div>
         </div>
         <div className="kpi-box">
           <div className="kpi-label">ACD Status</div>
           <div className="agent-badge-wrap">
-            <Badge tone="blue">{routingStatus?.status ?? "IDLE"}</Badge>
+            <Badge tone="blue">{routingStatus?.status ?? "—"}</Badge>
           </div>
         </div>
       </div>
 
-      <div className="presence-switcher" role="group" aria-label="Switch presence">
-        {PRESENCE_OPTIONS.map((opt) => {
-          const active = opt.label.toLowerCase() === selectedPresence.toLowerCase();
-          return (
-            <button
-              key={opt.label}
-              type="button"
-              className={`presence-btn${active ? " active" : ""}`}
-              aria-pressed={active}
-              onClick={() => setSelectedPresence(opt.label)}
-            >
-              <span className={`presence-dot ${opt.dotClass}`} aria-hidden="true" />
-              {opt.label}
-            </button>
-          );
-        })}
-      </div>
-
       {user && (
         <div className="agent-identity">
-          <strong>{user.name}</strong> · {user.title}
+          <strong>{user.name}</strong>
+          {user.title ? ` · ${user.title}` : ""}
         </div>
       )}
 

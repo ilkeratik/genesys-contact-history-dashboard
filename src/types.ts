@@ -131,6 +131,36 @@ export interface GenesysRecording {
   annotations?: { id?: string; name?: string; type?: string; description?: string }[];
 }
 
+export interface PredictedText {
+  text?: string;
+  confidence?: number;
+}
+
+export interface PredictedWrapupCode {
+  id?: string;
+  name?: string;
+  confidence?: number;
+}
+
+export interface ConversationSessionSummary {
+  id?: string;
+  text?: string;
+  confidence?: number;
+  status?: string;
+  mediaType?: string;
+  communicationId?: string;
+  dateCreated?: string;
+  dateModified?: string;
+  editedSummary?: { id?: string; text?: string; dateModified?: string };
+  predictedReason?: PredictedText;
+  predictedResolution?: PredictedText;
+  predictedWrapupCodes?: PredictedWrapupCode[];
+}
+
+export interface GenesysConversationSummaries {
+  sessionSummaries?: ConversationSessionSummary[];
+}
+
 export interface GenesysUser {
   id: string;
   name?: string;

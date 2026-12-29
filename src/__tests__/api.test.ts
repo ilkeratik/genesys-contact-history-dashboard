@@ -24,6 +24,57 @@ describe("api client", () => {
     expect(init.signal).toBe(controller.signal);
   });
 
+  it("deduplicates concurrent identical GET requests to prevent StrictMode abort churn", async () => {
+    let resolveFetch!: (res: Response) => void;
+    const fetchMock = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFetch = resolve;
+        })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const first = api.getOrganization();
+    const second = api.getOrganization();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    resolveFetch(
+      new Response(JSON.stringify({ id: "org-1", name: "Acme EU" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+
+    const [a, b] = await Promise.all([first, second]);
+    expect(a).toEqual({ id: "org-1", name: "Acme EU" });
+    expect(b).toEqual(a);
+  });
+
+  it("fetches Agent Copilot conversation summaries", async () => {
+    const payload = {
+      sessionSummaries: [
+        {
+          id: "sum-5001",
+          status: "Completed",
+          confidence: 0.94,
+          text: "Customer requested SEPA limit increase.",
+        },
+      ],
+    };
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await api.getConversationSummaries("conv-5001");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/genesys/conversations/conv-5001/summaries");
+    expect(res).toEqual(payload);
+  });
+
   it("sends JSON POST payload when adding a CRM note", async () => {
     const created = { id: "crm-n-11", crmId: "CRM-10482", text: "Callback booked", author: "Sofia" };
     const fetchMock = vi.fn().mockResolvedValue(

@@ -4,6 +4,7 @@ import type {
   CrmNote,
   CustomerProfileResponse,
   GenesysConversation,
+  GenesysConversationSummaries,
   GenesysEstimatedWaitTime,
   GenesysOrganization,
   GenesysPage,
@@ -20,6 +21,9 @@ const BASE = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 const CUSTOMERS_PREFIX = `${BASE}/api/v1/customers`;
 const GENESYS_PREFIX = `${BASE}/api/v1/genesys`;
 
+// Deduplicates identical in-flight GET requests (prevents duplicate/cancelled calls under React StrictMode)
+const inFlightGets = new Map<string, Promise<unknown>>();
+
 export class ApiError extends Error {
   readonly status: number;
   readonly title?: string;
@@ -32,12 +36,12 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(basePrefix: string, path: string, init?: RequestInit): Promise<T> {
+async function executeFetch<T>(url: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (init?.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  const resp = await fetch(`${basePrefix}${path}`, { ...init, headers });
+  const resp = await fetch(url, { ...init, headers });
 
   if (!resp.ok) {
     let detail = `${resp.status} ${resp.statusText}`;
@@ -55,6 +59,26 @@ async function request<T>(basePrefix: string, path: string, init?: RequestInit):
     return undefined as T;
   }
   return (await resp.json()) as T;
+}
+
+function request<T>(basePrefix: string, path: string, init?: RequestInit): Promise<T> {
+  const url = `${basePrefix}${path}`;
+  const method = (init?.method ?? "GET").toUpperCase();
+  const canDedupe = method === "GET" && !init?.signal;
+
+  if (canDedupe) {
+    const existing = inFlightGets.get(url);
+    if (existing) {
+      return existing as Promise<T>;
+    }
+    const promise = executeFetch<T>(url, init).finally(() => {
+      inFlightGets.delete(url);
+    });
+    inFlightGets.set(url, promise);
+    return promise;
+  }
+
+  return executeFetch<T>(url, init);
 }
 
 export const api = {
@@ -105,6 +129,13 @@ export const api = {
     request<GenesysRecording[]>(
       GENESYS_PREFIX,
       `/conversations/${encodeURIComponent(conversationId)}/recordings`,
+      { signal }
+    ),
+
+  getConversationSummaries: (conversationId: string, signal?: AbortSignal) =>
+    request<GenesysConversationSummaries>(
+      GENESYS_PREFIX,
+      `/conversations/${encodeURIComponent(conversationId)}/summaries`,
       { signal }
     ),
 

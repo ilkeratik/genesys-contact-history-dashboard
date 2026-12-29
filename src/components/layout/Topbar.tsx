@@ -1,9 +1,7 @@
 import {
   Headset,
-  Keyboard,
   LogOut,
   Moon,
-  PhoneIncoming,
   RefreshCw,
   SlidersHorizontal,
   Sun,
@@ -17,15 +15,13 @@ interface TopbarProps {
   orgName: string;
   persona: MockPersona;
   theme: ThemeMode;
+  isMobile: boolean;
   editMode: boolean;
   showWidgetPicker: boolean;
   visibleCount: number;
   refreshing: boolean;
-  callActive: boolean;
-  onToggleCall: () => void;
   onToggleEditMode: () => void;
   onToggleWidgetPicker: () => void;
-  onToggleShortcuts: () => void;
   onToggleTheme: () => void;
   onRefresh: () => void;
   onLogout: () => void;
@@ -35,15 +31,13 @@ export function Topbar({
   orgName,
   persona,
   theme,
+  isMobile,
   editMode,
   showWidgetPicker,
   visibleCount,
   refreshing,
-  callActive,
-  onToggleCall,
   onToggleEditMode,
   onToggleWidgetPicker,
-  onToggleShortcuts,
   onToggleTheme,
   onRefresh,
   onLogout,
@@ -64,23 +58,16 @@ export function Topbar({
       </div>
 
       <div className="topbar-right">
-        <button
-          type="button"
-          className={`btn btn-sm${callActive ? " btn-primary" : ""}`}
-          onClick={onToggleCall}
-        >
-          <PhoneIncoming size={13} />
-          {callActive ? "End Call" : "Simulate Call"}
-        </button>
-
-        <button
-          type="button"
-          className={`btn btn-sm${editMode ? " btn-primary" : ""}`}
-          onClick={onToggleEditMode}
-        >
-          <SlidersHorizontal size={13} />
-          {editMode ? "Done Editing" : "Customize Layout"}
-        </button>
+        {!isMobile && (
+          <button
+            type="button"
+            className={`btn btn-sm${editMode ? " btn-primary" : ""}`}
+            onClick={onToggleEditMode}
+          >
+            <SlidersHorizontal size={13} />
+            {editMode ? "Done Editing" : "Customize Layout"}
+          </button>
+        )}
 
         <button
           type="button"
@@ -89,16 +76,6 @@ export function Topbar({
           aria-expanded={showWidgetPicker}
         >
           Widgets ({visibleCount}/{ALL_WIDGET_IDS.length})
-        </button>
-
-        <button
-          type="button"
-          className="btn btn-sm btn-ghost"
-          onClick={onToggleShortcuts}
-          title="Keyboard shortcuts (?)"
-          aria-label="Keyboard shortcuts"
-        >
-          <Keyboard size={14} />
         </button>
 
         <button

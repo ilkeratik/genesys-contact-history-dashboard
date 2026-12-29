@@ -1,12 +1,33 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Layout } from "react-grid-layout";
-import { ALL_WIDGET_IDS, LAYOUT_PRESETS, LAYOUT_STORAGE_KEY } from "../layouts";
+import {
+  ALL_WIDGET_IDS,
+  buildResponsiveLayouts,
+  LAYOUT_PRESETS,
+  LAYOUT_STORAGE_KEY,
+  type GridBreakpoint,
+} from "../layouts";
 import type { GridItemLayout, PresetId, WidgetId } from "../types";
 
 export interface StoredLayoutState {
   layouts: GridItemLayout[];
   visible: WidgetId[];
   preset: PresetId;
+}
+
+function isValidItem(item: GridItemLayout): boolean {
+  return (
+    Number.isFinite(item.x) &&
+    Number.isFinite(item.y) &&
+    Number.isFinite(item.w) &&
+    Number.isFinite(item.h) &&
+    item.x >= 0 &&
+    item.y >= 0 &&
+    item.w >= 2 &&
+    item.w <= 12 &&
+    item.h >= 3 &&
+    item.x + item.w <= 12
+  );
 }
 
 function loadStoredLayout(fallbackPreset: PresetId): StoredLayoutState {
@@ -16,9 +37,9 @@ function loadStoredLayout(fallbackPreset: PresetId): StoredLayoutState {
       const parsed = JSON.parse(raw) as StoredLayoutState;
       if (Array.isArray(parsed.layouts) && Array.isArray(parsed.visible)) {
         const validSet = new Set<string>(ALL_WIDGET_IDS);
-        const layouts = parsed.layouts.filter((item) => validSet.has(item.i));
+        const layouts = parsed.layouts.filter((item) => validSet.has(item.i) && isValidItem(item));
         const visible = parsed.visible.filter((id) => validSet.has(id));
-        if (layouts.length > 0 && visible.length > 0 && parsed.preset in LAYOUT_PRESETS) {
+        if (layouts.length === ALL_WIDGET_IDS.length && visible.length > 0 && parsed.preset in LAYOUT_PRESETS) {
           return { layouts, visible, preset: parsed.preset };
         }
       }
@@ -36,6 +57,7 @@ function loadStoredLayout(fallbackPreset: PresetId): StoredLayoutState {
 export function useDashboardLayout(defaultPreset: PresetId) {
   const [editMode, setEditMode] = useState(false);
   const [showWidgetPicker, setShowWidgetPicker] = useState(false);
+  const [activeBreakpoint, setActiveBreakpoint] = useState<GridBreakpoint>("lg");
   const [layoutState, setLayoutState] = useState<StoredLayoutState>(() =>
     loadStoredLayout(defaultPreset)
   );
@@ -75,15 +97,22 @@ export function useDashboardLayout(defaultPreset: PresetId) {
     });
   }, []);
 
+  const handleBreakpointChange = useCallback((nextBreakpoint: string) => {
+    if (nextBreakpoint === "lg" || nextBreakpoint === "md" || nextBreakpoint === "sm") {
+      setActiveBreakpoint(nextBreakpoint);
+    }
+  }, []);
+
   const handleLayoutChange = useCallback(
     (nextLayout: Layout) => {
-      if (!editMode) return;
+      // Only persist user drag/resize edits on the desktop 12-col grid so mobile/tablet reflows never overwrite desktop positions
+      if (!editMode || activeBreakpoint !== "lg") return;
       setLayoutState((prev) => {
         const byId = new Map<string, GridItemLayout>();
         prev.layouts.forEach((l) => byId.set(l.i, l));
         nextLayout.forEach((item) => {
           const prevItem = byId.get(item.i);
-          if (prevItem) {
+          if (prevItem && Number.isFinite(item.x) && Number.isFinite(item.w) && item.x + item.w <= 12) {
             byId.set(item.i, {
               ...prevItem,
               x: item.x,
@@ -96,7 +125,7 @@ export function useDashboardLayout(defaultPreset: PresetId) {
         return { ...prev, layouts: Array.from(byId.values()) };
       });
     },
-    [editMode]
+    [editMode, activeBreakpoint]
   );
 
   const visibleLayoutItems = useMemo(
@@ -104,9 +133,15 @@ export function useDashboardLayout(defaultPreset: PresetId) {
     [layoutState]
   );
 
+  const responsiveLayouts = useMemo(
+    () => buildResponsiveLayouts(visibleLayoutItems),
+    [visibleLayoutItems]
+  );
+
   return {
     layoutState,
     visibleLayoutItems,
+    responsiveLayouts,
     editMode,
     setEditMode,
     toggleEditMode,
@@ -114,6 +149,7 @@ export function useDashboardLayout(defaultPreset: PresetId) {
     setShowWidgetPicker,
     applyPreset,
     toggleWidget,
+    handleBreakpointChange,
     handleLayoutChange,
   };
 }

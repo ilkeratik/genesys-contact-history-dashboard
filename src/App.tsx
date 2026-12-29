@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useEffect, useState } from "react";
 import { Activity, Clock, FileText, Gauge, Headset, UserCircle2 } from "lucide-react";
 import { ResponsiveGridLayout, useContainerWidth } from "react-grid-layout";
 import { AgentStatusWidget } from "./components/AgentStatusWidget";
@@ -6,18 +6,21 @@ import { ContactHistoryWidget } from "./components/ContactHistoryWidget";
 import { ConversationInspectorWidget } from "./components/ConversationInspectorWidget";
 import { CustomerProfileWidget } from "./components/CustomerProfileWidget";
 import { LayoutToolbar } from "./components/layout/LayoutToolbar";
-import { ScreenPopBar } from "./components/layout/ScreenPopBar";
 import { Topbar } from "./components/layout/Topbar";
 import { LoginView } from "./components/LoginView";
 import { QueueHealthWidget } from "./components/QueueHealthWidget";
-import { ShortcutsModal } from "./components/ui/ShortcutsModal";
 import { WidgetCard } from "./components/ui/WidgetCard";
-import { useCallSimulation } from "./hooks/useCallSimulation";
 import { useDashboardLayout } from "./hooks/useDashboardLayout";
-import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { useTheme } from "./hooks/useTheme";
 import { useWorkspaceData } from "./hooks/useWorkspaceData";
-import { MOCK_PERSONAS, PERSONA_STORAGE_KEY, WIDGET_CATALOG } from "./layouts";
+import {
+  GRID_BREAKPOINTS,
+  GRID_COLS,
+  MOBILE_BREAKPOINT,
+  MOCK_PERSONAS,
+  PERSONA_STORAGE_KEY,
+  WIDGET_CATALOG,
+} from "./layouts";
 import type { MockPersona, WidgetId } from "./types";
 import { fullName } from "./utils/format";
 
@@ -42,29 +45,19 @@ const WIDGET_ICONS: Record<WidgetId, React.ReactNode> = {
 export default function App() {
   const [persona, setPersona] = useState<MockPersona | null>(() => loadPersona());
   const [detailsVisible, setDetailsVisible] = useState(false);
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   const { theme, toggleTheme } = useTheme();
-  const call = useCallSimulation();
   const layout = useDashboardLayout(persona?.defaultPreset ?? "agent-focus");
   const data = useWorkspaceData(persona);
   const { width, containerRef, mounted } = useContainerWidth({ initialWidth: 1360 });
+  const isMobile = mounted && width < MOBILE_BREAKPOINT;
 
-  const handleEscape = useCallback(() => {
-    if (shortcutsOpen) {
-      setShortcutsOpen(false);
-    } else if (layout.showWidgetPicker) {
-      layout.setShowWidgetPicker(false);
+  // Exit edit mode automatically when switching to mobile so desktop grid positions remain intact
+  useEffect(() => {
+    if (isMobile && layout.editMode) {
+      layout.setEditMode(false);
     }
-  }, [shortcutsOpen, layout]);
-
-  useKeyboardShortcuts({
-    enabled: Boolean(persona),
-    onToggleEditMode: layout.toggleEditMode,
-    onStepHistory: data.stepHistory,
-    onToggleShortcuts: () => setShortcutsOpen((open) => !open),
-    onEscape: handleEscape,
-  });
+  }, [isMobile, layout.editMode, layout.setEditMode]);
 
   const handleLogin = (chosen: MockPersona) => {
     sessionStorage.setItem(PERSONA_STORAGE_KEY, chosen.userId);
@@ -77,17 +70,6 @@ export default function App() {
     setPersona(null);
     layout.setEditMode(false);
     layout.setShowWidgetPicker(false);
-    setShortcutsOpen(false);
-    call.endCall();
-  };
-
-  const handleToggleCall = () => {
-    if (call.active) {
-      call.endCall();
-    } else {
-      data.focusCustomer("CRM-10482");
-      call.startCall(14);
-    }
   };
 
   if (!persona) {
@@ -141,6 +123,7 @@ export default function App() {
             interaction={data.selectedInteraction}
             conversation={data.conversation}
             recordings={data.recordings}
+            summaries={data.summaries}
             loading={data.loadingConversation}
           />
         );
@@ -168,39 +151,25 @@ export default function App() {
   };
 
   return (
-    <div className={`app-shell${layout.editMode ? " editing" : ""}`}>
+    <div className={`app-shell${layout.editMode && !isMobile ? " editing" : ""}`}>
       <Topbar
         orgName={data.org?.name ?? "Acme Contact Center"}
         persona={persona}
         theme={theme}
+        isMobile={isMobile}
         editMode={layout.editMode}
         showWidgetPicker={layout.showWidgetPicker}
         visibleCount={layout.layoutState.visible.length}
         refreshing={data.refreshing}
-        callActive={call.active}
-        onToggleCall={handleToggleCall}
         onToggleEditMode={layout.toggleEditMode}
         onToggleWidgetPicker={() => layout.setShowWidgetPicker((v) => !v)}
-        onToggleShortcuts={() => setShortcutsOpen(true)}
         onToggleTheme={toggleTheme}
         onRefresh={data.refresh}
         onLogout={handleLogout}
       />
 
-      {call.active && (
-        <ScreenPopBar
-          callerName="Sofia Mendes"
-          crmId="CRM-10482"
-          topic="SEPA Limit Increase"
-          callSeconds={call.callSeconds}
-          recordingPaused={call.recordingPaused}
-          onTogglePause={call.togglePause}
-          onEndCall={call.endCall}
-        />
-      )}
-
       <LayoutToolbar
-        editMode={layout.editMode}
+        editMode={layout.editMode && !isMobile}
         showWidgetPicker={layout.showWidgetPicker}
         activePreset={layout.layoutState.preset}
         defaultPreset={persona.defaultPreset}
@@ -218,17 +187,34 @@ export default function App() {
       )}
 
       <main className="dashboard-main" ref={containerRef}>
-        {mounted && (
+        {mounted && isMobile && (
+          <div className="mobile-widget-stack">
+            {layout.visibleLayoutItems.map((item) => (
+              <div key={item.i} className="mobile-widget-slot">
+                <WidgetCard
+                  title={WIDGET_CATALOG[item.i].label}
+                  icon={WIDGET_ICONS[item.i]}
+                  editMode={false}
+                >
+                  {renderWidget(item.i)}
+                </WidgetCard>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {mounted && !isMobile && (
           <ResponsiveGridLayout
             width={width}
-            breakpoints={{ lg: 1200, md: 900, sm: 640 }}
-            cols={{ lg: 12, md: 10, sm: 6 }}
+            breakpoints={GRID_BREAKPOINTS}
+            cols={GRID_COLS}
             rowHeight={34}
             margin={[12, 12]}
             containerPadding={[0, 0]}
-            layouts={{ lg: layout.visibleLayoutItems }}
+            layouts={layout.responsiveLayouts}
             dragConfig={{ enabled: layout.editMode, handle: ".widget-drag-handle" }}
             resizeConfig={{ enabled: layout.editMode, handles: ["se"] }}
+            onBreakpointChange={layout.handleBreakpointChange}
             onLayoutChange={layout.handleLayoutChange}
           >
             {layout.visibleLayoutItems.map((item) => (
@@ -245,8 +231,6 @@ export default function App() {
           </ResponsiveGridLayout>
         )}
       </main>
-
-      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </div>
   );
 }
