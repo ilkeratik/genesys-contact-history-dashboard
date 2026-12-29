@@ -15,10 +15,19 @@ Customizable, drag-and-resize React 19 + TypeScript workspace for viewing custom
 - **Conversation Inspector & Live `PATCH`:** Inspect participants and recording metadata, edit or add participant attributes, and send live `PATCH` requests with returned `X-Correlation-Id`.
 - **Live Queue Health & Cache Telemetry:** View waiting count, active/on-queue agents, and EWT per queue alongside real-time Caffeine hit rates and selective per-region eviction controls.
 
+- **Caller Verification & PII Masking:** `Verified` / `Partial` / `Unverified` trust badges across the directory and profile, masked email/phone/account fields by default, and an audited **Reveal PII** toggle.
+- **Segment Timeline & Contact Signals:** Proportional `IVR → Wait → Talk → Hold → ACW` bar from `tIvr` / `tHeld` metrics, repeat-contact / channel-switch / escalation alert banner, Channel Mix bar, and FCR %.
+- **Active Call Screen-Pop Simulation:** Live timer bar with IVR intent, MFA verification badge, **Pause Recording (PCI)** toggle, and end-call control.
+- **API & Audit Trace Drawer:** Collapsible bottom console capturing the last 24 calls (`METHOD`, `PATH`, status, duration in `ms`, `X-Correlation-Id`) plus client audit events (`REVEAL_PII`, `PCI_PAUSE_REC`, `EXPORT_CSV`).
+- **Operations Polish:** Dark/light theme toggle (`localStorage`), CSV export of filtered history, `SLA Risk` queue indicators (`EWT >= 60s` or `waiting >= 6`), and keyboard shortcuts (`/` search, `↑`/`↓` row nav, `E` trace drawer).
+
 ## Screenshots
 
 ### Mock Persona Login
 ![Mock Login View](docs/screenshots/dashboard-login.png)
+
+### Dark Mode, PCI Pause & Live API / Audit Trace Drawer
+![Dark Mode & API Trace Drawer](docs/screenshots/dashboard-dark-trace.png)
 
 ### Customize Layout (Drag, Resize, Presets & Widget Picker)
 ![Customize Layout Mode](docs/screenshots/dashboard-customize.png)

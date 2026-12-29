@@ -52,12 +52,12 @@ export const LAYOUT_PRESETS: Record<PresetId, { label: string; layouts: GridItem
   "agent-focus": {
     label: "Agent Focus",
     layouts: [
-      { i: "customer-profile", x: 0, y: 0, w: 4, h: 14, minW: 3, minH: 8 },
+      { i: "customer-profile", x: 0, y: 0, w: 4, h: 16, minW: 3, minH: 10 },
       { i: "contact-history", x: 4, y: 0, w: 8, h: 8, minW: 5, minH: 6 },
-      { i: "conversation-inspector", x: 4, y: 8, w: 8, h: 9, minW: 4, minH: 7 },
-      { i: "agent-status", x: 0, y: 14, w: 4, h: 7, minW: 3, minH: 5 },
-      { i: "queue-health", x: 0, y: 21, w: 6, h: 6, minW: 4, minH: 5 },
-      { i: "cache-telemetry", x: 6, y: 21, w: 6, h: 6, minW: 4, minH: 5 },
+      { i: "conversation-inspector", x: 4, y: 8, w: 8, h: 10, minW: 4, minH: 8 },
+      { i: "agent-status", x: 0, y: 16, w: 4, h: 7, minW: 3, minH: 5 },
+      { i: "queue-health", x: 0, y: 23, w: 6, h: 6, minW: 4, minH: 5 },
+      { i: "cache-telemetry", x: 6, y: 23, w: 6, h: 6, minW: 4, minH: 5 },
     ],
   },
   supervisor: {

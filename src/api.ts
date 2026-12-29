@@ -1,4 +1,5 @@
 import type {
+  ApiTraceEntry,
   ContactHistoryResponse,
   ContactProfileResponse,
   GenesysCacheStats,
@@ -24,13 +25,65 @@ export interface ApiResult<T> {
   correlationId: string | null;
 }
 
+const MAX_TRACE = 24;
+let traceSeq = 1;
+let traceEntries: ApiTraceEntry[] = [];
+const traceListeners = new Set<(entries: ApiTraceEntry[]) => void>();
+
+function emitTrace(entry: Omit<ApiTraceEntry, "id" | "timestamp">) {
+  const next: ApiTraceEntry = {
+    ...entry,
+    id: traceSeq++,
+    timestamp: new Date().toISOString().slice(11, 19),
+  };
+  traceEntries = [next, ...traceEntries].slice(0, MAX_TRACE);
+  traceListeners.forEach((fn) => fn(traceEntries));
+}
+
+export function subscribeTrace(listener: (entries: ApiTraceEntry[]) => void): () => void {
+  traceListeners.add(listener);
+  listener(traceEntries);
+  return () => {
+    traceListeners.delete(listener);
+  };
+}
+
+export function recordAuditEvent(action: string, detail: string) {
+  emitTrace({
+    kind: "audit",
+    method: "AUDIT",
+    path: `${action} · ${detail}`,
+    status: "OK",
+    elapsedMs: 0,
+    correlationId: null,
+  });
+}
+
+export function clearTrace() {
+  traceEntries = [];
+  traceListeners.forEach((fn) => fn(traceEntries));
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<ApiResult<T>> {
+  const method = (init?.method ?? "GET").toUpperCase();
   const headers = new Headers(init?.headers);
   if (init?.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
+  const started = performance.now();
   const resp = await fetch(`${API_PREFIX}${path}`, { ...init, headers });
+  const elapsedMs = Math.round(performance.now() - started);
   const correlationId = resp.headers.get("X-Correlation-Id");
+
+  emitTrace({
+    kind: "api",
+    method,
+    path,
+    status: resp.status,
+    elapsedMs,
+    correlationId,
+  });
+
   if (!resp.ok) {
     let detail = `${resp.status} ${resp.statusText}`;
     try {

@@ -1,8 +1,10 @@
-import { Mail, MessageSquare, MessageCircle, PhoneCall } from "lucide-react";
+import { Download, Mail, MessageCircle, MessageSquare, PhoneCall } from "lucide-react";
+import { recordAuditEvent } from "../api";
 import type { ContactHistoryResponse, EnrichedInteraction, GenesysQueue } from "../types";
-import { formatChannel, formatDurationMs, formatShortDate } from "../utils/format";
+import { exportHistoryCsv, formatChannel, formatDurationMs, formatShortDate } from "../utils/format";
 
 interface Props {
+  contactName: string;
   history: ContactHistoryResponse | null;
   queues: GenesysQueue[];
   selectedConversationId: string | null;
@@ -34,6 +36,7 @@ function channelBadgeClass(mediaType: string): string {
 }
 
 export function ContactHistoryWidget({
+  contactName,
   history,
   queues,
   selectedConversationId,
@@ -46,6 +49,11 @@ export function ContactHistoryWidget({
   onWindowDaysChange,
 }: Props) {
   const rows = history?.interactions ?? [];
+
+  const handleExport = () => {
+    exportHistoryCsv(contactName, rows);
+    recordAuditEvent("EXPORT_CSV", `${rows.length} interactions for ${contactName}`);
+  };
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
@@ -63,7 +71,7 @@ export function ContactHistoryWidget({
           ))}
         </div>
 
-        <div style={{ display: "flex", gap: "0.4rem", alignItems: "center" }}>
+        <div style={{ display: "flex", gap: "0.35rem", alignItems: "center", flexWrap: "wrap" }}>
           <label htmlFor="queue-filter" className="sr-only">
             Filter by queue
           </label>
@@ -95,6 +103,16 @@ export function ContactHistoryWidget({
             <option value={30}>Last 30d</option>
             <option value={31}>Max 31d</option>
           </select>
+
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={handleExport}
+            disabled={rows.length === 0}
+            title="Export filtered interactions to CSV"
+          >
+            <Download size={12} /> CSV
+          </button>
         </div>
       </div>
 
@@ -119,6 +137,7 @@ export function ContactHistoryWidget({
           <tbody>
             {rows.map((row) => {
               const selected = row.conversationId === selectedConversationId;
+              const isEscalated = (row.wrapUpName ?? "").toLowerCase().includes("escalat");
               return (
                 <tr
                   key={row.conversationId}
@@ -145,7 +164,11 @@ export function ContactHistoryWidget({
                   <td className="hide-narrow">{row.agentName ?? "—"}</td>
                   <td className="tabular">{formatDurationMs(row.handleTimeMs)}</td>
                   <td className="hide-narrow wrapup-cell" title={row.wrapUpNote ?? row.wrapUpName}>
-                    {row.wrapUpName ?? "—"}
+                    {isEscalated ? (
+                      <span className="badge badge-rose">{row.wrapUpName}</span>
+                    ) : (
+                      row.wrapUpName ?? "—"
+                    )}
                   </td>
                 </tr>
               );

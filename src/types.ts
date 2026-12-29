@@ -91,6 +91,19 @@ export interface EnrichedInteraction {
   talkTimeMs?: number;
   acwTimeMs?: number;
   waitTimeMs?: number;
+  ivrTimeMs?: number;
+  heldTimeMs?: number;
+}
+
+export interface ApiTraceEntry {
+  id: number;
+  kind: "api" | "audit";
+  method: string;
+  path: string;
+  status: number | string;
+  elapsedMs: number;
+  correlationId: string | null;
+  timestamp: string;
 }
 
 export interface ContactHistoryResponse {

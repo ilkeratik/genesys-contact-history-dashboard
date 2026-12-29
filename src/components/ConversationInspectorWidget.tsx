@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Check, Disc, Plus, Save, Users } from "lucide-react";
 import { api } from "../api";
 import type { EnrichedInteraction, GenesysConversation, GenesysRecording } from "../types";
-import { formatDurationMs, formatShortDate } from "../utils/format";
+import { formatCompactSec, formatDurationMs, formatShortDate } from "../utils/format";
 
 interface Props {
   interaction: EnrichedInteraction | null;
@@ -35,6 +35,15 @@ export function ConversationInspectorWidget({
   if (!interaction || !conversation) {
     return <div className="empty-state">Select any interaction row to inspect details &amp; recordings.</div>;
   }
+
+  const segments = [
+    { key: "ivr", label: "IVR", ms: interaction.ivrTimeMs ?? 0, color: "var(--seg-ivr)" },
+    { key: "wait", label: "Wait", ms: interaction.waitTimeMs ?? 0, color: "var(--seg-wait)" },
+    { key: "talk", label: "Talk", ms: interaction.talkTimeMs ?? 0, color: "var(--seg-talk)" },
+    { key: "hold", label: "Hold", ms: interaction.heldTimeMs ?? 0, color: "var(--seg-hold)" },
+    { key: "acw", label: "ACW", ms: interaction.acwTimeMs ?? 0, color: "var(--seg-acw)" },
+  ].filter((s) => s.ms > 0);
+  const totalSegMs = segments.reduce((sum, s) => sum + s.ms, 0);
 
   const handleSave = async () => {
     if (!customerParticipant) return;
@@ -77,27 +86,50 @@ export function ConversationInspectorWidget({
           alignItems: "center",
           justifyContent: "space-between",
           gap: "0.5rem",
-          marginBottom: "0.65rem",
+          marginBottom: "0.55rem",
         }}
       >
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem", alignItems: "center" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", alignItems: "center" }}>
           <span className="mono" style={{ fontWeight: 600, fontSize: "0.8rem" }}>
             {conversation.id}
           </span>
           <span className="badge badge-slate">{interaction.direction ?? "inbound"}</span>
           <span className="badge badge-teal tabular">
-            Talk {formatDurationMs(interaction.talkTimeMs)}
-          </span>
-          <span className="badge badge-amber tabular">
-            ACW {formatDurationMs(interaction.acwTimeMs)}
+            Total {formatDurationMs(totalSegMs || interaction.handleTimeMs)}
           </span>
         </div>
         {interaction.wrapUpNote && (
-          <div style={{ fontSize: "0.76rem", color: "var(--text-secondary)" }}>
+          <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
             “{interaction.wrapUpNote}”
           </div>
         )}
       </div>
+
+      {totalSegMs > 0 && (
+        <div className="timeline-box">
+          <div className="timeline-bar" role="img" aria-label="Interaction segment timeline">
+            {segments.map((seg) => (
+              <div
+                key={seg.key}
+                className="timeline-seg"
+                style={{
+                  flex: seg.ms,
+                  background: seg.color,
+                }}
+                title={`${seg.label}: ${formatCompactSec(seg.ms)}`}
+              />
+            ))}
+          </div>
+          <div className="mix-legend tabular">
+            {segments.map((seg) => (
+              <span key={seg.key} className="mix-legend-item">
+                <span className="legend-dot" style={{ background: seg.color }} />
+                {seg.label} {formatCompactSec(seg.ms)}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="inspector-grid">
         <div className="subpanel">
