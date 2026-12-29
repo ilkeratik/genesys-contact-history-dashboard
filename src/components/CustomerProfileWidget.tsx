@@ -1,10 +1,13 @@
+import { useState } from "react";
 import {
   AlertTriangle,
   Building2,
+  Check,
   Eye,
   EyeOff,
   Mail,
   Phone,
+  Plus,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -22,6 +25,8 @@ import {
   maskEmail,
   maskPhone,
 } from "../utils/format";
+import { Badge } from "./ui/Badge";
+import { SkeletonLines } from "./ui/Skeleton";
 
 interface Props {
   searchQuery: string;
@@ -31,8 +36,10 @@ interface Props {
   onSelectCustomer: (crmId: string) => void;
   profile: CustomerProfileResponse | null;
   history: ContactHistoryResponse | null;
+  loading?: boolean;
   detailsVisible: boolean;
   onToggleDetails: () => void;
+  onAddNote: (text: string) => Promise<void>;
 }
 
 const CHANNEL_COLORS: Record<string, string> = {
@@ -51,9 +58,16 @@ export function CustomerProfileWidget({
   onSelectCustomer,
   profile,
   history,
+  loading,
   detailsVisible,
   onToggleDetails,
+  onAddNote,
 }: Props) {
+  const [composerOpen, setComposerOpen] = useState(false);
+  const [noteText, setNoteText] = useState("");
+  const [savingNote, setSavingNote] = useState(false);
+  const [noteFeedback, setNoteFeedback] = useState<{ text: string; err?: boolean } | null>(null);
+
   const customer = profile?.customer;
   const verStatus = customer?.verificationStatus ?? "Unverified";
   const verMethod = customer?.verificationMethod ?? "Pending";
@@ -70,10 +84,30 @@ export function CustomerProfileWidget({
   const hasEscalation = interactions.some((i) =>
     (i.wrapUpName ?? "").toLowerCase().includes("escalat")
   );
-  const channelOrder = [...new Set([...interactions].reverse().map((i) => formatChannel(i.mediaType)))];
+  const channelOrder = [
+    ...new Set([...interactions].reverse().map((i) => formatChannel(i.mediaType))),
+  ];
   const isRepeatContact = interactions.length >= 3 && channelOrder.length >= 2;
   const channelEntries = Object.entries(history?.channelBreakdown ?? {});
   const totalChannels = channelEntries.reduce((acc, [, count]) => acc + count, 0);
+
+  const handleSaveNote = async () => {
+    const trimmed = noteText.trim();
+    if (!trimmed) return;
+    setSavingNote(true);
+    setNoteFeedback(null);
+    try {
+      await onAddNote(trimmed);
+      setNoteText("");
+      setComposerOpen(false);
+      setNoteFeedback({ text: "Note saved to CRM" });
+      window.setTimeout(() => setNoteFeedback(null), 2600);
+    } catch {
+      setNoteFeedback({ text: "Unable to save note. Please try again.", err: true });
+    } finally {
+      setSavingNote(false);
+    }
+  };
 
   return (
     <div>
@@ -105,8 +139,8 @@ export function CustomerProfileWidget({
               className={`contact-item${active ? " active" : ""}`}
               onClick={() => onSelectCustomer(c.crmId)}
             >
-              <div style={{ minWidth: 0 }}>
-                <div className="contact-name" style={{ display: "flex", alignItems: "center", gap: "0.3rem" }}>
+              <div className="contact-item-main">
+                <div className="contact-name">
                   {name}
                   {c.verificationStatus === "Verified" && (
                     <ShieldCheck size={12} color="var(--emerald)" aria-label="Verified" />
@@ -123,17 +157,13 @@ export function CustomerProfileWidget({
                 </div>
               </div>
               {c.tier && (
-                <span
-                  className={`badge ${
-                    c.tier === "Platinum"
-                      ? "badge-teal"
-                      : c.tier === "Gold"
-                        ? "badge-amber"
-                        : "badge-slate"
-                  }`}
+                <Badge
+                  tone={
+                    c.tier === "Platinum" ? "teal" : c.tier === "Gold" ? "amber" : "slate"
+                  }
                 >
                   {c.tier}
-                </span>
+                </Badge>
               )}
             </button>
           );
@@ -141,29 +171,34 @@ export function CustomerProfileWidget({
         {customers.length === 0 && <div className="empty-state">No matching customers.</div>}
       </div>
 
+      {loading && !customer && (
+        <>
+          <hr className="profile-divider" />
+          <SkeletonLines count={5} />
+        </>
+      )}
+
       {customer && (
         <>
           <hr className="profile-divider" />
           <div className="profile-header">
-            <span className="avatar accent">{initials(fullName(customer.firstName, customer.lastName))}</span>
-            <div style={{ minWidth: 0, flex: 1 }}>
+            <span className="avatar accent">
+              {initials(fullName(customer.firstName, customer.lastName))}
+            </span>
+            <div className="profile-header-text">
               <h3>{fullName(customer.firstName, customer.lastName)}</h3>
-              <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
+              <div className="profile-subline">
                 {customer.title} · <span className="mono">{customer.crmId}</span>
                 {customer.accountCode
                   ? ` · ${shouldMask ? maskAccountCode(customer.accountCode) : customer.accountCode}`
                   : ""}
               </div>
             </div>
-            {customer.tier && <span className="badge badge-teal">{customer.tier}</span>}
+            {customer.tier && <Badge tone="teal">{customer.tier}</Badge>}
           </div>
 
           <div className="verification-strip">
-            <span
-              className={`badge ${
-                isVerified ? "badge-emerald" : isPartial ? "badge-amber" : "badge-rose"
-              }`}
-            >
+            <Badge tone={isVerified ? "emerald" : isPartial ? "amber" : "rose"}>
               {isVerified ? (
                 <ShieldCheck size={12} />
               ) : isPartial ? (
@@ -172,7 +207,7 @@ export function CustomerProfileWidget({
                 <ShieldAlert size={12} />
               )}
               {verStatus} · {verMethod}
-            </span>
+            </Badge>
 
             <button
               type="button"
@@ -187,10 +222,10 @@ export function CustomerProfileWidget({
 
           {isRepeatContact && (
             <div className="signal-alert" role="status">
-              <AlertTriangle size={13} style={{ flexShrink: 0, marginTop: "1px" }} />
+              <AlertTriangle size={13} className="signal-alert-icon" />
               <span>
-                <strong>Repeat contact:</strong> {interactions.length} touches in {history?.windowDays ?? 30}d (
-                {channelOrder.join(" → ")})
+                <strong>Repeat contact:</strong> {interactions.length} touches in{" "}
+                {history?.windowDays ?? 30}d ({channelOrder.join(" → ")})
                 {hasEscalation ? " · Prior escalation" : ""}
               </span>
             </div>
@@ -207,13 +242,13 @@ export function CustomerProfileWidget({
               </div>
             )}
             {customer.email && (
-              <div className="profile-meta-row mono" style={{ fontSize: "0.74rem" }}>
+              <div className="profile-meta-row mono profile-meta-mono">
                 <Mail size={13} />
                 <span>{shouldMask ? maskEmail(customer.email) : customer.email}</span>
               </div>
             )}
             {customer.phone && (
-              <div className="profile-meta-row tabular mono" style={{ fontSize: "0.74rem" }}>
+              <div className="profile-meta-row tabular mono profile-meta-mono">
                 <Phone size={13} />
                 <span>{shouldMask ? maskPhone(customer.phone) : customer.phone}</span>
               </div>
@@ -236,7 +271,7 @@ export function CustomerProfileWidget({
           </div>
 
           {totalChannels > 0 && (
-            <div style={{ marginBottom: "0.75rem" }}>
+            <div className="mix-section">
               <p className="section-label">Channel Mix ({history?.windowDays ?? 30}d)</p>
               <div className="mix-bar" role="img" aria-label="Channel mix breakdown">
                 {channelEntries.map(([ch, count]) => (
@@ -256,7 +291,9 @@ export function CustomerProfileWidget({
                   <span key={ch} className="mix-legend-item">
                     <span
                       className="legend-dot"
-                      style={{ background: CHANNEL_COLORS[ch.toLowerCase()] ?? "var(--text-muted)" }}
+                      style={{
+                        background: CHANNEL_COLORS[ch.toLowerCase()] ?? "var(--text-muted)",
+                      }}
                     />
                     {formatChannel(ch)} {count}
                   </span>
@@ -265,9 +302,64 @@ export function CustomerProfileWidget({
             </div>
           )}
 
-          <p className="section-label" style={{ display: "flex", alignItems: "center", gap: "0.3rem" }}>
-            <StickyNote size={12} /> CRM Notes ({profile.notes.length})
-          </p>
+          <div className="notes-header">
+            <p className="section-label notes-label">
+              <StickyNote size={12} /> CRM Notes ({profile.notes.length})
+            </p>
+            {!composerOpen && (
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={() => setComposerOpen(true)}
+              >
+                <Plus size={12} /> Add Note
+              </button>
+            )}
+          </div>
+
+          {composerOpen && (
+            <div className="note-composer">
+              <label htmlFor="crm-note-input" className="sr-only">
+                New CRM note
+              </label>
+              <textarea
+                id="crm-note-input"
+                className="note-textarea"
+                rows={2}
+                maxLength={1000}
+                placeholder="Write a customer note (stored in External CRM)…"
+                value={noteText}
+                onChange={(e) => setNoteText(e.target.value)}
+              />
+              <div className="note-composer-actions">
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    setComposerOpen(false);
+                    setNoteText("");
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  disabled={savingNote || !noteText.trim()}
+                  onClick={handleSaveNote}
+                >
+                  {savingNote ? "Saving…" : "Save Note"}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {noteFeedback && (
+            <div className={`toast-inline${noteFeedback.err ? " err" : ""}`} role="status">
+              {!noteFeedback.err && <Check size={12} />} {noteFeedback.text}
+            </div>
+          )}
+
           <div className="note-list">
             {profile.notes.map((n) => (
               <div key={n.id} className="note-card">

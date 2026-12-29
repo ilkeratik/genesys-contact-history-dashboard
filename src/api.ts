@@ -1,6 +1,7 @@
 import type {
   ContactHistoryResponse,
   CrmCustomer,
+  CrmNote,
   CustomerProfileResponse,
   GenesysConversation,
   GenesysEstimatedWaitTime,
@@ -19,6 +20,18 @@ const BASE = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 const CUSTOMERS_PREFIX = `${BASE}/api/v1/customers`;
 const GENESYS_PREFIX = `${BASE}/api/v1/genesys`;
 
+export class ApiError extends Error {
+  readonly status: number;
+  readonly title?: string;
+
+  constructor(message: string, status: number, title?: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.title = title;
+  }
+}
+
 async function request<T>(basePrefix: string, path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (init?.body && !headers.has("Content-Type")) {
@@ -28,13 +41,15 @@ async function request<T>(basePrefix: string, path: string, init?: RequestInit):
 
   if (!resp.ok) {
     let detail = `${resp.status} ${resp.statusText}`;
+    let title: string | undefined;
     try {
       const problem = await resp.json();
+      title = problem.title;
       detail = problem.detail || problem.title || detail;
     } catch {
       // keep HTTP status fallback
     }
-    throw new Error(detail);
+    throw new ApiError(detail, resp.status, title);
   }
   if (resp.status === 204) {
     return undefined as T;
@@ -43,35 +58,54 @@ async function request<T>(basePrefix: string, path: string, init?: RequestInit):
 }
 
 export const api = {
-  getOrganization: () => request<GenesysOrganization>(GENESYS_PREFIX, "/organization"),
+  getOrganization: (signal?: AbortSignal) =>
+    request<GenesysOrganization>(GENESYS_PREFIX, "/organization", { signal }),
 
-  listCustomers: (query?: string) => {
+  listCustomers: (query?: string, signal?: AbortSignal) => {
     const params = new URLSearchParams();
     if (query?.trim()) params.set("q", query.trim());
     const qs = params.toString();
-    return request<CrmCustomer[]>(CUSTOMERS_PREFIX, qs ? `?${qs}` : "");
+    return request<CrmCustomer[]>(CUSTOMERS_PREFIX, qs ? `?${qs}` : "", { signal });
   },
 
-  getCustomerProfile: (crmId: string) =>
-    request<CustomerProfileResponse>(CUSTOMERS_PREFIX, `/${encodeURIComponent(crmId)}`),
+  getCustomerProfile: (crmId: string, signal?: AbortSignal) =>
+    request<CustomerProfileResponse>(CUSTOMERS_PREFIX, `/${encodeURIComponent(crmId)}`, { signal }),
 
-  getCustomerHistory: (crmId: string, days: number, mediaType?: string, queueId?: string) => {
+  addCustomerNote: (crmId: string, text: string, author?: string) =>
+    request<CrmNote>(CUSTOMERS_PREFIX, `/${encodeURIComponent(crmId)}/notes`, {
+      method: "POST",
+      body: JSON.stringify({ text, author }),
+    }),
+
+  getCustomerHistory: (
+    crmId: string,
+    days: number,
+    mediaType?: string,
+    queueId?: string,
+    signal?: AbortSignal
+  ) => {
     const params = new URLSearchParams({ days: String(days) });
     if (mediaType && mediaType !== "all") params.set("mediaType", mediaType);
     if (queueId && queueId !== "all") params.set("queueId", queueId);
     return request<ContactHistoryResponse>(
       CUSTOMERS_PREFIX,
-      `/${encodeURIComponent(crmId)}/history?${params}`
+      `/${encodeURIComponent(crmId)}/history?${params}`,
+      { signal }
     );
   },
 
-  getConversation: (conversationId: string) =>
-    request<GenesysConversation>(GENESYS_PREFIX, `/conversations/${encodeURIComponent(conversationId)}`),
+  getConversation: (conversationId: string, signal?: AbortSignal) =>
+    request<GenesysConversation>(
+      GENESYS_PREFIX,
+      `/conversations/${encodeURIComponent(conversationId)}`,
+      { signal }
+    ),
 
-  getConversationRecordings: (conversationId: string) =>
+  getConversationRecordings: (conversationId: string, signal?: AbortSignal) =>
     request<GenesysRecording[]>(
       GENESYS_PREFIX,
-      `/conversations/${encodeURIComponent(conversationId)}/recordings`
+      `/conversations/${encodeURIComponent(conversationId)}/recordings`,
+      { signal }
     ),
 
   patchParticipantAttributes: (
@@ -88,22 +122,45 @@ export const api = {
       }
     ),
 
-  getUser: (userId: string) => request<GenesysUser>(GENESYS_PREFIX, `/users/${encodeURIComponent(userId)}`),
-  getUserPresence: (userId: string) =>
-    request<GenesysUserPresence>(GENESYS_PREFIX, `/users/${encodeURIComponent(userId)}/presence`),
-  getUserRoutingStatus: (userId: string) =>
-    request<GenesysRoutingStatus>(GENESYS_PREFIX, `/users/${encodeURIComponent(userId)}/routing-status`),
-  getUserQueues: (userId: string) =>
-    request<GenesysPage<GenesysQueue>>(GENESYS_PREFIX, `/users/${encodeURIComponent(userId)}/queues`),
-  getUserSkills: (userId: string) =>
-    request<GenesysPage<GenesysRoutingSkill>>(GENESYS_PREFIX, `/users/${encodeURIComponent(userId)}/skills`),
+  getUser: (userId: string, signal?: AbortSignal) =>
+    request<GenesysUser>(GENESYS_PREFIX, `/users/${encodeURIComponent(userId)}`, { signal }),
+  getUserPresence: (userId: string, signal?: AbortSignal) =>
+    request<GenesysUserPresence>(
+      GENESYS_PREFIX,
+      `/users/${encodeURIComponent(userId)}/presence`,
+      { signal }
+    ),
+  getUserRoutingStatus: (userId: string, signal?: AbortSignal) =>
+    request<GenesysRoutingStatus>(
+      GENESYS_PREFIX,
+      `/users/${encodeURIComponent(userId)}/routing-status`,
+      { signal }
+    ),
+  getUserQueues: (userId: string, signal?: AbortSignal) =>
+    request<GenesysPage<GenesysQueue>>(
+      GENESYS_PREFIX,
+      `/users/${encodeURIComponent(userId)}/queues`,
+      { signal }
+    ),
+  getUserSkills: (userId: string, signal?: AbortSignal) =>
+    request<GenesysPage<GenesysRoutingSkill>>(
+      GENESYS_PREFIX,
+      `/users/${encodeURIComponent(userId)}/skills`,
+      { signal }
+    ),
 
-  listAllQueues: () => request<GenesysQueue[]>(GENESYS_PREFIX, "/queues/all"),
-  getQueueEwt: (queueId: string) =>
-    request<GenesysEstimatedWaitTime>(GENESYS_PREFIX, `/queues/${encodeURIComponent(queueId)}/ewt`),
-  queryQueueObservations: (queueIds: string[]) =>
+  listAllQueues: (signal?: AbortSignal) =>
+    request<GenesysQueue[]>(GENESYS_PREFIX, "/queues/all", { signal }),
+  getQueueEwt: (queueId: string, signal?: AbortSignal) =>
+    request<GenesysEstimatedWaitTime>(
+      GENESYS_PREFIX,
+      `/queues/${encodeURIComponent(queueId)}/ewt`,
+      { signal }
+    ),
+  queryQueueObservations: (queueIds: string[], signal?: AbortSignal) =>
     request<QueueObservationResponse>(GENESYS_PREFIX, "/analytics/queues/observations", {
       method: "POST",
+      signal,
       body: JSON.stringify({
         filter: {
           type: "or",

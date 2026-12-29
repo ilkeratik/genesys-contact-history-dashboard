@@ -1,17 +1,22 @@
-import { Download, Mail, MessageCircle, MessageSquare, PhoneCall } from "lucide-react";
+import { useState } from "react";
+import { Check, Download, Mail, MessageCircle, MessageSquare, PhoneCall, X } from "lucide-react";
 import type { ContactHistoryResponse, EnrichedInteraction, GenesysQueue } from "../types";
 import { exportHistoryCsv, formatChannel, formatDurationMs, formatShortDate } from "../utils/format";
+import { Badge, type BadgeTone } from "./ui/Badge";
+import { SkeletonTable } from "./ui/Skeleton";
 
 interface Props {
   contactName: string;
   history: ContactHistoryResponse | null;
   queues: GenesysQueue[];
+  loading?: boolean;
   selectedConversationId: string | null;
   onSelectConversation: (interaction: EnrichedInteraction) => void;
   channelFilter: string;
   onChannelFilterChange: (channel: string) => void;
   queueFilter: string;
   onQueueFilterChange: (queueId: string) => void;
+  onClearFilters: () => void;
   windowDays: number;
   onWindowDaysChange: (days: number) => void;
 }
@@ -26,35 +31,41 @@ function ChannelIcon({ mediaType }: { mediaType: string }) {
   return <MessageCircle size={13} />;
 }
 
-function channelBadgeClass(mediaType: string): string {
+function channelTone(mediaType: string): BadgeTone {
   const m = mediaType.toLowerCase();
-  if (m === "voice" || m === "call") return "badge-teal";
-  if (m === "chat") return "badge-blue";
-  if (m === "email") return "badge-amber";
-  return "badge-emerald";
+  if (m === "voice" || m === "call") return "teal";
+  if (m === "chat") return "blue";
+  if (m === "email") return "amber";
+  return "emerald";
 }
 
 export function ContactHistoryWidget({
   contactName,
   history,
   queues,
+  loading,
   selectedConversationId,
   onSelectConversation,
   channelFilter,
   onChannelFilterChange,
   queueFilter,
   onQueueFilterChange,
+  onClearFilters,
   windowDays,
   onWindowDaysChange,
 }: Props) {
+  const [exportMsg, setExportMsg] = useState<string | null>(null);
   const rows = history?.interactions ?? [];
+  const hasFilters = channelFilter !== "all" || queueFilter !== "all";
 
   const handleExport = () => {
     exportHistoryCsv(contactName, rows);
+    setExportMsg(`Exported ${rows.length}`);
+    window.setTimeout(() => setExportMsg(null), 2200);
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+    <div className="history-widget">
       <div className="filter-bar">
         <div className="filter-pills" role="group" aria-label="Filter by channel">
           {CHANNELS.map((ch) => (
@@ -69,7 +80,7 @@ export function ContactHistoryWidget({
           ))}
         </div>
 
-        <div style={{ display: "flex", gap: "0.35rem", alignItems: "center", flexWrap: "wrap" }}>
+        <div className="filter-controls">
           <label htmlFor="queue-filter" className="sr-only">
             Filter by queue
           </label>
@@ -109,78 +120,99 @@ export function ContactHistoryWidget({
             disabled={rows.length === 0}
             title="Export filtered interactions to CSV"
           >
-            <Download size={12} /> Export CSV
+            {exportMsg ? (
+              <>
+                <Check size={12} /> {exportMsg}
+              </>
+            ) : (
+              <>
+                <Download size={12} /> Export CSV
+              </>
+            )}
           </button>
         </div>
       </div>
 
-      <div
-        className="table-wrapper"
-        tabIndex={0}
-        role="region"
-        aria-label="Customer contact history interactions"
-        style={{ flex: 1, minHeight: 0 }}
-      >
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>Date &amp; Time</th>
-              <th>Channel</th>
-              <th>Queue</th>
-              <th className="hide-narrow">Agent</th>
-              <th>Duration</th>
-              <th className="hide-narrow">Wrap-up</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => {
-              const selected = row.conversationId === selectedConversationId;
-              const isEscalated = (row.wrapUpName ?? "").toLowerCase().includes("escalat");
-              return (
-                <tr
-                  key={row.conversationId}
-                  className={selected ? "selected" : undefined}
-                  onClick={() => onSelectConversation(row)}
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      onSelectConversation(row);
-                    }
-                  }}
-                >
-                  <th className="tabular" style={{ whiteSpace: "nowrap" }}>
-                    {formatShortDate(row.startTime)}
-                  </th>
-                  <td>
-                    <span className={`badge ${channelBadgeClass(row.mediaType)}`}>
-                      <ChannelIcon mediaType={row.mediaType} />
-                      {formatChannel(row.mediaType)}
-                    </span>
-                  </td>
-                  <td>{row.queueName ?? "—"}</td>
-                  <td className="hide-narrow">{row.agentName ?? "—"}</td>
-                  <td className="tabular">{formatDurationMs(row.handleTimeMs)}</td>
-                  <td className="hide-narrow wrapup-cell" title={row.wrapUpNote ?? row.wrapUpName}>
-                    {isEscalated ? (
-                      <span className="badge badge-rose">{row.wrapUpName}</span>
-                    ) : (
-                      row.wrapUpName ?? "—"
-                    )}
+      <div className="history-summary tabular">
+        <span>
+          <strong>{rows.length}</strong> {rows.length === 1 ? "interaction" : "interactions"} · Last{" "}
+          {windowDays}d
+        </span>
+        {hasFilters && (
+          <button type="button" className="clear-filter-btn" onClick={onClearFilters}>
+            <X size={11} /> Clear filters
+          </button>
+        )}
+      </div>
+
+      {loading && rows.length === 0 ? (
+        <SkeletonTable rows={4} />
+      ) : (
+        <div
+          className="table-wrapper"
+          tabIndex={0}
+          role="region"
+          aria-label="Customer contact history interactions"
+        >
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Date &amp; Time</th>
+                <th>Channel</th>
+                <th>Queue</th>
+                <th className="hide-narrow">Agent</th>
+                <th>Duration</th>
+                <th className="hide-narrow">Wrap-up</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => {
+                const selected = row.conversationId === selectedConversationId;
+                const isEscalated = (row.wrapUpName ?? "").toLowerCase().includes("escalat");
+                return (
+                  <tr
+                    key={row.conversationId}
+                    className={selected ? "selected" : undefined}
+                    onClick={() => onSelectConversation(row)}
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        onSelectConversation(row);
+                      }
+                    }}
+                  >
+                    <th className="tabular nowrap">{formatShortDate(row.startTime)}</th>
+                    <td>
+                      <Badge tone={channelTone(row.mediaType)}>
+                        <ChannelIcon mediaType={row.mediaType} />
+                        {formatChannel(row.mediaType)}
+                      </Badge>
+                    </td>
+                    <td>{row.queueName ?? "—"}</td>
+                    <td className="hide-narrow">{row.agentName ?? "—"}</td>
+                    <td className="tabular">{formatDurationMs(row.handleTimeMs)}</td>
+                    <td className="hide-narrow wrapup-cell" title={row.wrapUpNote ?? row.wrapUpName}>
+                      {isEscalated ? (
+                        <Badge tone="rose">{row.wrapUpName}</Badge>
+                      ) : (
+                        row.wrapUpName ?? "—"
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+              {rows.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="empty-state">
+                    No interactions found for the selected filters.
                   </td>
                 </tr>
-              );
-            })}
-            {rows.length === 0 && (
-              <tr>
-                <td colSpan={6} className="empty-state">
-                  No interactions found for the selected filters.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,14 +1,17 @@
-import { useEffect, useState } from "react";
-import { Check, Disc, Plus, Save, Users } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Check, Disc, Pause, Play, Plus, Save, Users, X } from "lucide-react";
 import { api } from "../api";
 import type { EnrichedInteraction, GenesysConversation, GenesysRecording } from "../types";
 import { formatChannel, formatCompactSec, formatDurationMs, formatShortDate } from "../utils/format";
+import { Badge } from "./ui/Badge";
+import { SkeletonLines } from "./ui/Skeleton";
 
 interface Props {
   customerName?: string;
   interaction: EnrichedInteraction | null;
   conversation: GenesysConversation | null;
   recordings: GenesysRecording[];
+  loading?: boolean;
   onSaved?: () => void;
 }
 
@@ -20,6 +23,11 @@ const FIELD_LABELS: Record<string, string> = {
   preferredLanguage: "Language",
   verified: "Verified",
 };
+
+const WAVEFORM_BARS = [
+  24, 42, 68, 52, 84, 62, 34, 72, 92, 58, 44, 76, 60, 38, 88, 66, 48, 30, 64, 78, 54, 40, 82, 50,
+  36, 60, 44, 28,
+];
 
 function labelForKey(key: string): string {
   return FIELD_LABELS[key] ?? key;
@@ -35,22 +43,56 @@ export function ConversationInspectorWidget({
   interaction,
   conversation,
   recordings,
+  loading,
   onSaved,
 }: Props) {
   const customerParticipant =
     conversation?.participants?.find((p) => p.purpose?.toLowerCase() === "customer") ??
     conversation?.participants?.[0];
 
+  const [initialAttrs, setInitialAttrs] = useState<Record<string, string>>({});
   const [draftAttrs, setDraftAttrs] = useState<Record<string, string>>({});
   const [newKey, setNewKey] = useState("");
   const [newVal, setNewVal] = useState("");
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ text: string; err?: boolean } | null>(null);
 
+  // Simulated playback state for recording preview
+  const [playingRecId, setPlayingRecId] = useState<string | null>(null);
+  const [playbackSec, setPlaybackSec] = useState(42);
+
   useEffect(() => {
-    setDraftAttrs({ ...(customerParticipant?.attributes ?? {}) });
+    const seeded = { ...(customerParticipant?.attributes ?? {}) };
+    setInitialAttrs(seeded);
+    setDraftAttrs(seeded);
     setStatusMsg(null);
+    setPlayingRecId(null);
+    setPlaybackSec(42);
   }, [conversation?.id, customerParticipant?.id]);
+
+  const totalDurationSec = Math.max(
+    60,
+    Math.round((interaction?.handleTimeMs ?? 390000) / 1000)
+  );
+
+  useEffect(() => {
+    if (!playingRecId) return;
+    const id = window.setInterval(() => {
+      setPlaybackSec((s) => (s + 1 >= totalDurationSec ? 0 : s + 1));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [playingRecId, totalDurationSec]);
+
+  const isDirty = useMemo(() => {
+    const keysA = Object.keys(initialAttrs);
+    const keysB = Object.keys(draftAttrs);
+    if (keysA.length !== keysB.length) return true;
+    return keysB.some((k) => initialAttrs[k] !== draftAttrs[k]);
+  }, [initialAttrs, draftAttrs]);
+
+  if (loading && !conversation) {
+    return <SkeletonLines count={5} />;
+  }
 
   if (!interaction || !conversation) {
     return (
@@ -68,6 +110,7 @@ export function ConversationInspectorWidget({
     { key: "acw", label: "Wrap-up", ms: interaction.acwTimeMs ?? 0, color: "var(--seg-acw)" },
   ].filter((s) => s.ms > 0);
   const totalSegMs = segments.reduce((sum, s) => sum + s.ms, 0);
+  const progressRatio = Math.min(1, playbackSec / totalDurationSec);
 
   const handleSave = async () => {
     if (!customerParticipant) return;
@@ -75,6 +118,7 @@ export function ConversationInspectorWidget({
     setStatusMsg(null);
     try {
       await api.patchParticipantAttributes(conversation.id, customerParticipant.id, draftAttrs);
+      setInitialAttrs({ ...draftAttrs });
       setStatusMsg({ text: "Changes saved" });
       onSaved?.();
     } catch {
@@ -92,34 +136,35 @@ export function ConversationInspectorWidget({
     setNewVal("");
   };
 
+  const handleRemoveAttr = (key: string) => {
+    setDraftAttrs((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
+
   const crmTag = interaction.externalTag ?? conversation.externalTag;
 
   return (
     <div>
-      <div
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: "0.5rem",
-          marginBottom: "0.55rem",
-        }}
-      >
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", alignItems: "center" }}>
-          <span style={{ fontWeight: 600, fontSize: "0.82rem" }}>
+      <div className="inspector-top">
+        <div className="inspector-title-group">
+          <span className="inspector-heading">
             {capitalize(interaction.direction ?? "inbound")} {formatChannel(interaction.mediaType)} ·{" "}
             {formatShortDate(interaction.startTime)}
           </span>
-          <span className="badge badge-teal tabular">
+          <Badge tone="teal" className="tabular">
             Total {formatDurationMs(totalSegMs || interaction.handleTimeMs)}
-          </span>
-          {crmTag && <span className="badge badge-slate mono">{crmTag}</span>}
+          </Badge>
+          {crmTag && (
+            <Badge tone="slate" className="mono">
+              {crmTag}
+            </Badge>
+          )}
         </div>
         {interaction.wrapUpNote && (
-          <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-            “{interaction.wrapUpNote}”
-          </div>
+          <div className="inspector-quote">“{interaction.wrapUpNote}”</div>
         )}
       </div>
 
@@ -130,10 +175,7 @@ export function ConversationInspectorWidget({
               <div
                 key={seg.key}
                 className="timeline-seg"
-                style={{
-                  flex: seg.ms,
-                  background: seg.color,
-                }}
+                style={{ flex: seg.ms, background: seg.color }}
                 title={`${seg.label}: ${formatCompactSec(seg.ms)}`}
               />
             ))}
@@ -151,76 +193,88 @@ export function ConversationInspectorWidget({
 
       <div className="inspector-grid">
         <div className="subpanel">
-          <h3 style={{ display: "flex", alignItems: "center", gap: "0.3rem" }}>
+          <h3 className="subpanel-heading">
             <Users size={12} /> Participants
           </h3>
-          <div style={{ display: "grid", gap: "0.35rem", marginBottom: "0.65rem" }}>
+          <div className="participant-list">
             {(conversation.participants ?? []).map((p) => {
               const isCustomer = p.purpose?.toLowerCase() === "customer";
-              const displayName = isCustomer && customerName ? customerName : p.name ?? "Participant";
+              const displayName =
+                isCustomer && customerName ? customerName : p.name ?? "Participant";
               return (
-                <div
-                  key={p.id}
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    fontSize: "0.76rem",
-                    padding: "0.3rem 0.45rem",
-                    background: "var(--surface)",
-                    border: "1px solid var(--border)",
-                    borderRadius: "4px",
-                  }}
-                >
-                  <span style={{ fontWeight: 500 }}>{displayName}</span>
-                  <span className="badge badge-slate">{capitalize(p.purpose)}</span>
+                <div key={p.id} className="participant-row">
+                  <span className="participant-name">{displayName}</span>
+                  <Badge tone="slate">{capitalize(p.purpose)}</Badge>
                 </div>
               );
             })}
           </div>
 
-          <h3 style={{ display: "flex", alignItems: "center", gap: "0.3rem" }}>
+          <h3 className="subpanel-heading">
             <Disc size={12} /> Recordings ({recordings.length})
           </h3>
-          {recordings.map((r) => (
-            <div
-              key={r.id}
-              style={{
-                fontSize: "0.74rem",
-                padding: "0.4rem 0.5rem",
-                background: "var(--surface)",
-                border: "1px solid var(--border)",
-                borderRadius: "4px",
-              }}
-            >
-              <div style={{ display: "flex", justifyContent: "space-between", gap: "0.4rem" }}>
-                <strong>Call Recording</strong>
-                <span className="badge badge-emerald">
-                  {capitalize(r.fileState ?? "AVAILABLE")}
-                </span>
-              </div>
-              <div className="tabular" style={{ color: "var(--text-muted)", marginTop: "0.15rem" }}>
-                {formatShortDate(r.startTime)}
-              </div>
-              {r.annotations?.[0]?.description && (
-                <div style={{ color: "var(--text-secondary)", marginTop: "0.2rem" }}>
-                  {r.annotations[0].description}
+          {recordings.length === 0 && (
+            <div className="recording-empty">No recordings attached to this interaction.</div>
+          )}
+          {recordings.map((r) => {
+            const isPlaying = playingRecId === r.id;
+            const activeBars = Math.round(progressRatio * WAVEFORM_BARS.length);
+            return (
+              <div key={r.id} className="recording-card">
+                <div className="recording-head">
+                  <strong>Call Recording</strong>
+                  <Badge tone="emerald">{capitalize(r.fileState ?? "AVAILABLE")}</Badge>
                 </div>
-              )}
-            </div>
-          ))}
+                <div className="recording-player">
+                  <button
+                    type="button"
+                    className={`play-circle-btn${isPlaying ? " playing" : ""}`}
+                    onClick={() => setPlayingRecId(isPlaying ? null : r.id)}
+                    aria-label={isPlaying ? "Pause recording preview" : "Play recording preview"}
+                  >
+                    {isPlaying ? <Pause size={12} /> : <Play size={12} />}
+                  </button>
+                  <div className="waveform" aria-hidden="true">
+                    {WAVEFORM_BARS.map((height, idx) => (
+                      <span
+                        key={idx}
+                        className={`waveform-bar${idx < activeBars ? " active" : ""}`}
+                        style={{ height: `${height}%` }}
+                      />
+                    ))}
+                  </div>
+                  <span className="mono tabular recording-time">
+                    {formatCompactSec(playbackSec * 1000)} / {formatCompactSec(totalDurationSec * 1000)}
+                  </span>
+                </div>
+                <div className="recording-meta tabular">{formatShortDate(r.startTime)}</div>
+                {r.annotations?.[0]?.description && (
+                  <div className="recording-note">{r.annotations[0].description}</div>
+                )}
+              </div>
+            );
+          })}
         </div>
 
         <div className="subpanel">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.45rem" }}>
-            <h3 style={{ margin: 0 }}>Case Details</h3>
+          <div className="case-header">
+            <div className="case-title-wrap">
+              <h3 className="subpanel-heading case-heading">Case Details</h3>
+              {isDirty && <Badge tone="amber">Unsaved</Badge>}
+            </div>
             <button
               type="button"
               className="btn btn-primary btn-sm"
               onClick={handleSave}
               disabled={saving}
             >
-              {saving ? "Saving..." : <><Save size={12} /> Save</>}
+              {saving ? (
+                "Saving…"
+              ) : (
+                <>
+                  <Save size={12} /> Save
+                </>
+              )}
             </button>
           </div>
 
@@ -235,11 +289,23 @@ export function ConversationInspectorWidget({
                 value={v}
                 onChange={(e) => setDraftAttrs((prev) => ({ ...prev, [k]: e.target.value }))}
               />
-              <span />
+              {!(k in FIELD_LABELS) ? (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost attr-remove"
+                  onClick={() => handleRemoveAttr(k)}
+                  title={`Remove ${k}`}
+                  aria-label={`Remove ${k}`}
+                >
+                  <X size={12} />
+                </button>
+              ) : (
+                <span />
+              )}
             </div>
           ))}
 
-          <div className="attr-row" style={{ marginTop: "0.5rem" }}>
+          <div className="attr-row attr-add-row">
             <input
               aria-label="Field name"
               className="attr-input"
@@ -260,9 +326,8 @@ export function ConversationInspectorWidget({
           </div>
 
           {statusMsg && (
-            <div className={`toast-inline${statusMsg.err ? " err" : ""}`}>
-              {!statusMsg.err && <Check size={12} style={{ verticalAlign: "-2px", marginRight: "0.25rem" }} />}
-              {statusMsg.text}
+            <div className={`toast-inline${statusMsg.err ? " err" : ""}`} role="status">
+              {!statusMsg.err && <Check size={12} />} {statusMsg.text}
             </div>
           )}
         </div>

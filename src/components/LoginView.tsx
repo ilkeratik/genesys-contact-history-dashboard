@@ -1,7 +1,9 @@
 import { useState } from "react";
-import { ArrowRight, Headset, ShieldCheck } from "lucide-react";
-import { MOCK_PERSONAS } from "../layouts";
+import { ArrowRight, Clock, Headset, LayoutGrid, ShieldCheck, Users } from "lucide-react";
+import { LAYOUT_PRESETS, MOCK_PERSONAS } from "../layouts";
 import type { MockPersona } from "../types";
+import { initials } from "../utils/format";
+import { Badge } from "./ui/Badge";
 
 interface Props {
   onLogin: (persona: MockPersona) => void;
@@ -20,19 +22,33 @@ export function LoginView({ onLogin }: Props) {
           </span>
           <div>
             <h1 id="login-heading">Agent Workspace</h1>
+            <p className="login-brand-kicker">Customer Context &amp; Contact History</p>
           </div>
         </div>
 
         <p className="login-subtitle">
-          Customer contact history &amp; customizable agent desktop.
+          Select a workspace role to open your personalized desktop with customer profiles,
+          multi-channel history, and live queue visibility.
         </p>
 
-        <div className="login-note">
-          <span style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem" }}>
-            <ShieldCheck size={15} color="#0f766e" />
-            Demo workspace — choose a role to sign in (no password required)
+        <div className="login-capabilities" aria-label="Workspace highlights">
+          <span className="capability-pill">
+            <Users size={12} /> Customer 360°
           </span>
-          <span className="badge badge-emerald">Demo</span>
+          <span className="capability-pill">
+            <Clock size={12} /> 31-Day History
+          </span>
+          <span className="capability-pill">
+            <LayoutGrid size={12} /> Customizable Grid
+          </span>
+        </div>
+
+        <div className="login-note">
+          <span className="login-note-text">
+            <ShieldCheck size={15} />
+            Demo workspace — choose a role to sign in
+          </span>
+          <Badge tone="emerald">Demo</Badge>
         </div>
 
         <div className="persona-list" role="radiogroup" aria-label="Select role">
@@ -47,21 +63,17 @@ export function LoginView({ onLogin }: Props) {
                 className={`persona-option${active ? " selected" : ""}`}
                 onClick={() => setSelectedId(p.userId)}
               >
-                <span className={`avatar${active ? " accent" : ""}`}>
-                  {p.name
-                    .split(" ")
-                    .map((x) => x[0])
-                    .join("")}
-                </span>
+                <span className={`avatar${active ? " accent" : ""}`}>{initials(p.name)}</span>
                 <span className="persona-meta">
                   <span className="persona-name">{p.name}</span>
-                  <span className="persona-role" style={{ display: "block" }}>
+                  <span className="persona-role">
                     {p.title} · {p.department}
                   </span>
+                  <span className="persona-preset">
+                    Default view: {LAYOUT_PRESETS[p.defaultPreset].label}
+                  </span>
                 </span>
-                <span className={`badge ${p.role === "Supervisor" ? "badge-blue" : "badge-teal"}`}>
-                  {p.role}
-                </span>
+                <Badge tone={p.role === "Supervisor" ? "blue" : "teal"}>{p.role}</Badge>
               </button>
             );
           })}
@@ -77,7 +89,7 @@ export function LoginView({ onLogin }: Props) {
         </button>
 
         <div className="login-footer">
-          <span>EU Data Residency · External CRM Lookup</span>
+          <span>EU Data Residency · External CRM Profile Lookup</span>
         </div>
       </section>
     </main>
