@@ -2,7 +2,7 @@
 
 Customizable, drag-and-resize React 19 + TypeScript **agent desktop** backed by **External CRM ID** lookups (`externalTag` correlation — zero customer PII stored in Genesys Cloud) and a clean, non-technical workspace for support agents.
 
-- **Backend API & Starter:** [ilkeratik/genesys-cloud-spring-boot-starter](https://github.com/ilkeratik/genesys-cloud-spring-boot-starter) (Spring Boot 3.5, OpenFeign, Resilience4j, `ExternalCrmProvider` SPI, OpenAPI 3 / Swagger UI, WireMock sandbox).
+- **Backend API & Starter:** [ilkeratik/genesys-cloud-spring-boot-starter](https://github.com/ilkeratik/genesys-cloud-spring-boot-starter) (DDD/Hexagonal Spring Boot 3.5 sample app with `ExternalCrmPort`, `InteractionHistoryPort`, `RoutingDirectoryPort`, and app-layer Caffeine caching over a lean non-web starter ACL).
 
 ![Agent Workspace & Contact History Dashboard](docs/screenshots/dashboard-workspace.png)
 
