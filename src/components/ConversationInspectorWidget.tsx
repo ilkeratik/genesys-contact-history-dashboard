@@ -2,16 +2,36 @@ import { useEffect, useState } from "react";
 import { Check, Disc, Plus, Save, Users } from "lucide-react";
 import { api } from "../api";
 import type { EnrichedInteraction, GenesysConversation, GenesysRecording } from "../types";
-import { formatCompactSec, formatDurationMs, formatShortDate } from "../utils/format";
+import { formatChannel, formatCompactSec, formatDurationMs, formatShortDate } from "../utils/format";
 
 interface Props {
+  customerName?: string;
   interaction: EnrichedInteraction | null;
   conversation: GenesysConversation | null;
   recordings: GenesysRecording[];
   onSaved?: () => void;
 }
 
+const FIELD_LABELS: Record<string, string> = {
+  crmId: "CRM ID",
+  crmCaseId: "Case ID",
+  intent: "Topic",
+  tier: "Tier",
+  preferredLanguage: "Language",
+  verified: "Verified",
+};
+
+function labelForKey(key: string): string {
+  return FIELD_LABELS[key] ?? key;
+}
+
+function capitalize(value?: string): string {
+  if (!value) return "";
+  return value.charAt(0).toUpperCase() + value.slice(1).toLowerCase();
+}
+
 export function ConversationInspectorWidget({
+  customerName,
   interaction,
   conversation,
   recordings,
@@ -33,7 +53,11 @@ export function ConversationInspectorWidget({
   }, [conversation?.id, customerParticipant?.id]);
 
   if (!interaction || !conversation) {
-    return <div className="empty-state">Select any interaction row to inspect details &amp; recordings.</div>;
+    return (
+      <div className="empty-state">
+        Select any interaction row to view timeline, participants &amp; case details.
+      </div>
+    );
   }
 
   const segments = [
@@ -41,7 +65,7 @@ export function ConversationInspectorWidget({
     { key: "wait", label: "Wait", ms: interaction.waitTimeMs ?? 0, color: "var(--seg-wait)" },
     { key: "talk", label: "Talk", ms: interaction.talkTimeMs ?? 0, color: "var(--seg-talk)" },
     { key: "hold", label: "Hold", ms: interaction.heldTimeMs ?? 0, color: "var(--seg-hold)" },
-    { key: "acw", label: "ACW", ms: interaction.acwTimeMs ?? 0, color: "var(--seg-acw)" },
+    { key: "acw", label: "Wrap-up", ms: interaction.acwTimeMs ?? 0, color: "var(--seg-acw)" },
   ].filter((s) => s.ms > 0);
   const totalSegMs = segments.reduce((sum, s) => sum + s.ms, 0);
 
@@ -50,20 +74,11 @@ export function ConversationInspectorWidget({
     setSaving(true);
     setStatusMsg(null);
     try {
-      const res = await api.patchParticipantAttributes(
-        conversation.id,
-        customerParticipant.id,
-        draftAttrs
-      );
-      setStatusMsg({
-        text: `Saved via PATCH · X-Correlation-Id: ${res.correlationId ?? "local"}`,
-      });
+      await api.patchParticipantAttributes(conversation.id, customerParticipant.id, draftAttrs);
+      setStatusMsg({ text: "Changes saved" });
       onSaved?.();
-    } catch (e) {
-      setStatusMsg({
-        text: e instanceof Error ? e.message : "Failed to save attributes",
-        err: true,
-      });
+    } catch {
+      setStatusMsg({ text: "Unable to save changes. Please try again.", err: true });
     } finally {
       setSaving(false);
     }
@@ -76,6 +91,8 @@ export function ConversationInspectorWidget({
     setNewKey("");
     setNewVal("");
   };
+
+  const crmTag = interaction.externalTag ?? conversation.externalTag;
 
   return (
     <div>
@@ -90,13 +107,14 @@ export function ConversationInspectorWidget({
         }}
       >
         <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", alignItems: "center" }}>
-          <span className="mono" style={{ fontWeight: 600, fontSize: "0.8rem" }}>
-            {conversation.id}
+          <span style={{ fontWeight: 600, fontSize: "0.82rem" }}>
+            {capitalize(interaction.direction ?? "inbound")} {formatChannel(interaction.mediaType)} ·{" "}
+            {formatShortDate(interaction.startTime)}
           </span>
-          <span className="badge badge-slate">{interaction.direction ?? "inbound"}</span>
           <span className="badge badge-teal tabular">
             Total {formatDurationMs(totalSegMs || interaction.handleTimeMs)}
           </span>
+          {crmTag && <span className="badge badge-slate mono">{crmTag}</span>}
         </div>
         {interaction.wrapUpNote && (
           <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
@@ -134,27 +152,31 @@ export function ConversationInspectorWidget({
       <div className="inspector-grid">
         <div className="subpanel">
           <h3 style={{ display: "flex", alignItems: "center", gap: "0.3rem" }}>
-            <Users size={12} /> Participants &amp; Recordings
+            <Users size={12} /> Participants
           </h3>
           <div style={{ display: "grid", gap: "0.35rem", marginBottom: "0.65rem" }}>
-            {(conversation.participants ?? []).map((p) => (
-              <div
-                key={p.id}
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  fontSize: "0.76rem",
-                  padding: "0.3rem 0.45rem",
-                  background: "var(--surface)",
-                  border: "1px solid var(--border)",
-                  borderRadius: "4px",
-                }}
-              >
-                <span style={{ fontWeight: 500 }}>{p.name ?? p.id}</span>
-                <span className="badge badge-slate">{p.purpose}</span>
-              </div>
-            ))}
+            {(conversation.participants ?? []).map((p) => {
+              const isCustomer = p.purpose?.toLowerCase() === "customer";
+              const displayName = isCustomer && customerName ? customerName : p.name ?? "Participant";
+              return (
+                <div
+                  key={p.id}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    fontSize: "0.76rem",
+                    padding: "0.3rem 0.45rem",
+                    background: "var(--surface)",
+                    border: "1px solid var(--border)",
+                    borderRadius: "4px",
+                  }}
+                >
+                  <span style={{ fontWeight: 500 }}>{displayName}</span>
+                  <span className="badge badge-slate">{capitalize(p.purpose)}</span>
+                </div>
+              );
+            })}
           </div>
 
           <h3 style={{ display: "flex", alignItems: "center", gap: "0.3rem" }}>
@@ -172,11 +194,13 @@ export function ConversationInspectorWidget({
               }}
             >
               <div style={{ display: "flex", justifyContent: "space-between", gap: "0.4rem" }}>
-                <strong>{r.media ?? "audio"}</strong>
-                <span className="badge badge-emerald">{r.fileState ?? "AVAILABLE"}</span>
+                <strong>Call Recording</strong>
+                <span className="badge badge-emerald">
+                  {capitalize(r.fileState ?? "AVAILABLE")}
+                </span>
               </div>
               <div className="tabular" style={{ color: "var(--text-muted)", marginTop: "0.15rem" }}>
-                {formatShortDate(r.startTime)} · {r.id}
+                {formatShortDate(r.startTime)}
               </div>
               {r.annotations?.[0]?.description && (
                 <div style={{ color: "var(--text-secondary)", marginTop: "0.2rem" }}>
@@ -189,7 +213,7 @@ export function ConversationInspectorWidget({
 
         <div className="subpanel">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.45rem" }}>
-            <h3 style={{ margin: 0 }}>Participant Attributes (PATCH)</h3>
+            <h3 style={{ margin: 0 }}>Case Details</h3>
             <button
               type="button"
               className="btn btn-primary btn-sm"
@@ -202,11 +226,11 @@ export function ConversationInspectorWidget({
 
           {Object.entries(draftAttrs).map(([k, v]) => (
             <div key={k} className="attr-row">
-              <span className="attr-key" title={k}>
-                {k}
+              <span className="attr-key" title={labelForKey(k)}>
+                {labelForKey(k)}
               </span>
               <input
-                aria-label={`Attribute ${k}`}
+                aria-label={labelForKey(k)}
                 className="attr-input"
                 value={v}
                 onChange={(e) => setDraftAttrs((prev) => ({ ...prev, [k]: e.target.value }))}
@@ -217,20 +241,20 @@ export function ConversationInspectorWidget({
 
           <div className="attr-row" style={{ marginTop: "0.5rem" }}>
             <input
-              aria-label="New attribute key"
+              aria-label="Field name"
               className="attr-input"
-              placeholder="newKey"
+              placeholder="Field name"
               value={newKey}
               onChange={(e) => setNewKey(e.target.value)}
             />
             <input
-              aria-label="New attribute value"
+              aria-label="Value"
               className="attr-input"
-              placeholder="value"
+              placeholder="Value"
               value={newVal}
               onChange={(e) => setNewVal(e.target.value)}
             />
-            <button type="button" className="btn btn-sm" onClick={handleAddAttr} title="Add attribute">
+            <button type="button" className="btn btn-sm" onClick={handleAddAttr} title="Add field">
               <Plus size={12} />
             </button>
           </div>

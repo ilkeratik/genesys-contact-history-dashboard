@@ -1,39 +1,44 @@
 # Genesys Cloud Contact History & Agent Dashboard
 
-Customizable, drag-and-resize React 19 + TypeScript workspace for viewing customer 360° profiles, multi-channel 31-day contact history, recordings, live participant attributes, agent status, queue health, and Caffeine cache telemetry.
+Customizable, drag-and-resize React 19 + TypeScript **agent desktop** backed by **External CRM ID** lookups (`externalTag` correlation — zero customer PII stored in Genesys Cloud) and a clean, non-technical workspace for support agents.
 
-- **Backend API & Starter:** [ilkeratik/genesys-cloud-spring-boot-starter](https://github.com/ilkeratik/genesys-cloud-spring-boot-starter) (Spring Boot 3.5, OpenFeign, Resilience4j, OpenAPI 3 / Swagger UI, WireMock sandbox).
+- **Backend API & Starter:** [ilkeratik/genesys-cloud-spring-boot-starter](https://github.com/ilkeratik/genesys-cloud-spring-boot-starter) (Spring Boot 3.5, OpenFeign, Resilience4j, `ExternalCrmProvider` SPI, OpenAPI 3 / Swagger UI, WireMock sandbox).
 
 ![Agent Workspace & Contact History Dashboard](docs/screenshots/dashboard-workspace.png)
 
-## Features
+## Why No Technical Info in the Agent UI?
 
-- **Mock Persona Login:** Choose *Agent* or *Supervisor* (`sessionStorage`, no passwords) — loads matching user presence, ACD routing status, queues, and skills from the backend.
-- **Drag, Resize & Toggle Widgets (`react-grid-layout` v3):** Rearrange widgets via drag handles, resize from the corner handle, show/hide any widget, switch presets (*Agent Focus*, *Supervisor*, *Compact*), or reset — persisted automatically in `localStorage`.
-- **Customer 360° Profile:** Search External Contacts (`GET /api/v1/genesys/contacts?q=`), view tier/org/contact details, KPI summary, and CRM notes.
-- **Multi-Channel Contact History:** Filter Voice, Chat, Email, and Messaging across queues and 7d/14d/30d/31d windows (`GET /api/v1/genesys/contacts/{id}/history`). Queue, agent, and wrap-up names are enriched server-side from cached starter lookups.
-- **Conversation Inspector & Live `PATCH`:** Inspect participants and recording metadata, edit or add participant attributes, and send live `PATCH` requests with returned `X-Correlation-Id`.
-- **Live Queue Health & Cache Telemetry:** View waiting count, active/on-queue agents, and EWT per queue alongside real-time Caffeine hit rates and selective per-region eviction controls.
+- Agents need customer context, verification status, contact history, case details, and queue status — **not** `X-Correlation-Id`, `PATCH` verbs, Swagger links, hostnames, API trace consoles, or Caffeine cache eviction buttons.
+- Technical observability, cache telemetry (`/api/v1/genesys/cache/stats`), OpenAPI docs (`/swagger-ui.html`), and Actuator probes stay exclusively in the backend/ops tooling.
 
-- **Caller Verification & PII Masking:** `Verified` / `Partial` / `Unverified` trust badges across the directory and profile, masked email/phone/account fields by default, and an audited **Reveal PII** toggle.
-- **Segment Timeline & Contact Signals:** Proportional `IVR → Wait → Talk → Hold → ACW` bar from `tIvr` / `tHeld` metrics, repeat-contact / channel-switch / escalation alert banner, Channel Mix bar, and FCR %.
-- **Active Call Screen-Pop Simulation:** Live timer bar with IVR intent, MFA verification badge, **Pause Recording (PCI)** toggle, and end-call control.
-- **API & Audit Trace Drawer:** Collapsible bottom console capturing the last 24 calls (`METHOD`, `PATH`, status, duration in `ms`, `X-Correlation-Id`) plus client audit events (`REVEAL_PII`, `PCI_PAUSE_REC`, `EXPORT_CSV`).
-- **Operations Polish:** Dark/light theme toggle (`localStorage`), CSV export of filtered history, `SLA Risk` queue indicators (`EWT >= 60s` or `waiting >= 6`), and keyboard shortcuts (`/` search, `↑`/`↓` row nav, `E` trace drawer).
+## EU / GDPR Zero-PII-in-Genesys Lookup
+
+- Customer profiles and CRM notes are fetched from the backend's External CRM (`GET /api/v1/customers`, `GET /api/v1/customers/{crmId}`) keyed by an opaque External CRM ID (e.g. `CRM-10482`).
+- Interaction history is fetched from Genesys Cloud Analytics via `conversationFilters.externalTag = crmId` (`GET /api/v1/customers/{crmId}/history`), never via Genesys External Contacts.
+
+## Features (5 Agent Widgets)
+
+- **Customer 360°:** Search by name, CRM ID, organization, or account code (`/` shortcut), see verification badge (`Verified` / `Partial` / `Unverified`), masked contact details with **Show / Hide Details**, repeat-contact & escalation alert, Channel Mix bar, FCR %, and CRM notes.
+- **Contact History:** Filterable 31-day multi-channel timeline (Voice, Chat, Email, Message) across queues with escalation badges and CSV export.
+- **Interaction Details:** Proportional `IVR → Wait → Talk → Hold → Wrap-up` segment timeline, participants (customer name resolved from CRM), call recordings, and editable **Case Details**.
+- **My Status & Skills:** Live presence, routing status, assigned queues, and routing skills.
+- **Queue Overview:** Waiting customers, active/on-queue agents, estimated wait time (EWT), and `SLA Risk` indicators.
+- **Customizable Layout (`react-grid-layout` v3):** Drag, resize, show/hide any widget, switch presets (*Agent Focus*, *Supervisor*, *Compact*), toggle light/dark mode — persisted automatically in `localStorage`. Keyboard shortcuts: `/` search, `↑`/`↓` row nav, `E` customize layout.
+- **Active Call Screen-Pop Simulation:** Live timer bar with CRM ID badge, topic, MFA status, and **Pause Recording (PCI)** toggle.
 
 ## Screenshots
 
-### Mock Persona Login
-![Mock Login View](docs/screenshots/dashboard-login.png)
+### Agent Role Selection (Demo Sign-In)
+![Agent Login View](docs/screenshots/dashboard-login.png)
 
-### Dark Mode, PCI Pause & Live API / Audit Trace Drawer
-![Dark Mode & API Trace Drawer](docs/screenshots/dashboard-dark-trace.png)
+### Interaction Details, My Status & Skills, and Queue Overview
+![Interaction Details and Queue Overview](docs/screenshots/dashboard-details-queues.png)
+
+### Dark Mode, PCI Pause & Revealed Customer Details
+![Dark Mode & PCI Pause](docs/screenshots/dashboard-dark-mode.png)
 
 ### Customize Layout (Drag, Resize, Presets & Widget Picker)
 ![Customize Layout Mode](docs/screenshots/dashboard-customize.png)
-
-### Conversation Inspector, Live PATCH & Caffeine Cache Telemetry
-![Inspector & Cache Telemetry](docs/screenshots/dashboard-inspector-cache.png)
 
 ## Running Locally
 
@@ -45,9 +50,9 @@ cd genesys-cloud-spring-boot-starter
 docker compose up --build
 ```
 
-Backend runs on `http://localhost:8080` (Swagger UI at `http://localhost:8080/swagger-ui.html`).
+Backend runs on `http://localhost:8080` (dev/ops Swagger UI at `http://localhost:8080/swagger-ui.html`).
 
-2. Start this React dashboard (Vite proxies `/api`, `/swagger-ui`, and `/v3` to `http://localhost:8080`):
+2. Start this React agent dashboard (Vite proxies `/api` to `http://localhost:8080`):
 
 ```bash
 npm install

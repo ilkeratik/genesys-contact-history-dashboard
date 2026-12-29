@@ -5,14 +5,13 @@ import {
   EyeOff,
   Mail,
   Phone,
+  Search,
   ShieldAlert,
   ShieldCheck,
   ShieldQuestion,
-  Search,
   StickyNote,
 } from "lucide-react";
-import { recordAuditEvent } from "../api";
-import type { ContactHistoryResponse, ContactProfileResponse, GenesysExternalContact } from "../types";
+import type { ContactHistoryResponse, CrmCustomer, CustomerProfileResponse } from "../types";
 import {
   formatChannel,
   formatDurationMs,
@@ -27,13 +26,13 @@ import {
 interface Props {
   searchQuery: string;
   onSearchChange: (q: string) => void;
-  contacts: GenesysExternalContact[];
-  selectedContactId: string | null;
-  onSelectContact: (contactId: string) => void;
-  profile: ContactProfileResponse | null;
+  customers: CrmCustomer[];
+  selectedCrmId: string | null;
+  onSelectCustomer: (crmId: string) => void;
+  profile: CustomerProfileResponse | null;
   history: ContactHistoryResponse | null;
-  piiRevealed: boolean;
-  onTogglePiiReveal: () => void;
+  detailsVisible: boolean;
+  onToggleDetails: () => void;
 }
 
 const CHANNEL_COLORS: Record<string, string> = {
@@ -47,25 +46,20 @@ const CHANNEL_COLORS: Record<string, string> = {
 export function CustomerProfileWidget({
   searchQuery,
   onSearchChange,
-  contacts,
-  selectedContactId,
-  onSelectContact,
+  customers,
+  selectedCrmId,
+  onSelectCustomer,
   profile,
   history,
-  piiRevealed,
-  onTogglePiiReveal,
+  detailsVisible,
+  onToggleDetails,
 }: Props) {
-  const contact = profile?.contact;
-  const cf = contact?.customFields ?? {};
-  const tier = typeof cf.tier === "string" ? cf.tier : null;
-  const region = typeof cf.region === "string" ? cf.region : null;
-  const accountCode = typeof cf.accountCode === "string" ? cf.accountCode : null;
-  const verStatus = typeof cf.verificationStatus === "string" ? cf.verificationStatus : "Unverified";
-  const verMethod = typeof cf.verificationMethod === "string" ? cf.verificationMethod : "Pending";
-
+  const customer = profile?.customer;
+  const verStatus = customer?.verificationStatus ?? "Unverified";
+  const verMethod = customer?.verificationMethod ?? "Pending";
   const isVerified = verStatus.toLowerCase() === "verified";
   const isPartial = verStatus.toLowerCase() === "partial";
-  const shouldMask = !piiRevealed;
+  const shouldMask = !detailsVisible;
 
   const interactions = history?.interactions ?? [];
   const resolvedCount = interactions.filter((i) =>
@@ -81,88 +75,87 @@ export function CustomerProfileWidget({
   const channelEntries = Object.entries(history?.channelBreakdown ?? {});
   const totalChannels = channelEntries.reduce((acc, [, count]) => acc + count, 0);
 
-  const handleToggleReveal = () => {
-    const nextLabel = piiRevealed ? "MASK_PII" : "REVEAL_PII";
-    recordAuditEvent(nextLabel, `${contact?.id ?? "none"} (${fullName(contact?.firstName, contact?.lastName)})`);
-    onTogglePiiReveal();
-  };
-
   return (
     <div>
       <div className="search-row">
         <Search size={14} />
         <label htmlFor="contact-search" className="sr-only">
-          Search External Contacts
+          Search customers
         </label>
         <input
           id="contact-search"
           type="search"
           className="input with-icon"
-          placeholder="Search contacts (press / to focus)..."
+          placeholder="Search by name, CRM ID, or account (/)"
           value={searchQuery}
           onChange={(e) => onSearchChange(e.target.value)}
         />
       </div>
 
-      <div className="contact-list" role="listbox" aria-label="External contacts">
-        {contacts.map((c) => {
+      <div className="contact-list" role="listbox" aria-label="CRM customers">
+        {customers.map((c) => {
           const name = fullName(c.firstName, c.lastName);
-          const cTier = typeof c.customFields?.tier === "string" ? c.customFields.tier : null;
-          const cVer =
-            typeof c.customFields?.verificationStatus === "string"
-              ? c.customFields.verificationStatus
-              : null;
-          const active = c.id === selectedContactId;
+          const active = c.crmId === selectedCrmId;
           return (
             <button
-              key={c.id}
+              key={c.crmId}
               type="button"
               role="option"
               aria-selected={active}
               className={`contact-item${active ? " active" : ""}`}
-              onClick={() => onSelectContact(c.id)}
+              onClick={() => onSelectCustomer(c.crmId)}
             >
               <div style={{ minWidth: 0 }}>
                 <div className="contact-name" style={{ display: "flex", alignItems: "center", gap: "0.3rem" }}>
                   {name}
-                  {cVer === "Verified" && <ShieldCheck size={12} color="var(--emerald)" aria-label="Verified" />}
-                  {cVer === "Partial" && <ShieldQuestion size={12} color="var(--amber)" aria-label="Partial" />}
-                  {cVer === "Unverified" && <ShieldAlert size={12} color="var(--rose)" aria-label="Unverified" />}
+                  {c.verificationStatus === "Verified" && (
+                    <ShieldCheck size={12} color="var(--emerald)" aria-label="Verified" />
+                  )}
+                  {c.verificationStatus === "Partial" && (
+                    <ShieldQuestion size={12} color="var(--amber)" aria-label="Partial" />
+                  )}
+                  {c.verificationStatus === "Unverified" && (
+                    <ShieldAlert size={12} color="var(--rose)" aria-label="Unverified" />
+                  )}
                 </div>
-                <div className="contact-org">{c.externalOrganization?.name ?? maskEmail(c.workEmail)}</div>
+                <div className="contact-org">
+                  {c.organization ?? "Customer"} · <span className="mono">{c.crmId}</span>
+                </div>
               </div>
-              {cTier && (
+              {c.tier && (
                 <span
                   className={`badge ${
-                    cTier === "Platinum"
+                    c.tier === "Platinum"
                       ? "badge-teal"
-                      : cTier === "Gold"
+                      : c.tier === "Gold"
                         ? "badge-amber"
                         : "badge-slate"
                   }`}
                 >
-                  {cTier}
+                  {c.tier}
                 </span>
               )}
             </button>
           );
         })}
-        {contacts.length === 0 && <div className="empty-state">No matching contacts.</div>}
+        {customers.length === 0 && <div className="empty-state">No matching customers.</div>}
       </div>
 
-      {contact && (
+      {customer && (
         <>
           <hr className="profile-divider" />
           <div className="profile-header">
-            <span className="avatar accent">{initials(fullName(contact.firstName, contact.lastName))}</span>
+            <span className="avatar accent">{initials(fullName(customer.firstName, customer.lastName))}</span>
             <div style={{ minWidth: 0, flex: 1 }}>
-              <h3>{fullName(contact.firstName, contact.lastName)}</h3>
-              <div style={{ fontSize: "0.76rem", color: "var(--text-secondary)" }}>
-                {contact.title}
-                {accountCode ? ` · ${shouldMask ? maskAccountCode(accountCode) : accountCode}` : ""}
+              <h3>{fullName(customer.firstName, customer.lastName)}</h3>
+              <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
+                {customer.title} · <span className="mono">{customer.crmId}</span>
+                {customer.accountCode
+                  ? ` · ${shouldMask ? maskAccountCode(customer.accountCode) : customer.accountCode}`
+                  : ""}
               </div>
             </div>
-            {tier && <span className="badge badge-teal">{tier}</span>}
+            {customer.tier && <span className="badge badge-teal">{customer.tier}</span>}
           </div>
 
           <div className="verification-strip">
@@ -184,11 +177,11 @@ export function CustomerProfileWidget({
             <button
               type="button"
               className="btn btn-sm btn-ghost"
-              onClick={handleToggleReveal}
-              title={piiRevealed ? "Mask sensitive contact data" : "Reveal PII (audited)"}
+              onClick={onToggleDetails}
+              title={detailsVisible ? "Mask sensitive details" : "Show customer details"}
             >
-              {piiRevealed ? <EyeOff size={12} /> : <Eye size={12} />}
-              {piiRevealed ? "Mask PII" : "Reveal PII"}
+              {detailsVisible ? <EyeOff size={12} /> : <Eye size={12} />}
+              {detailsVisible ? "Hide Details" : "Show Details"}
             </button>
           </div>
 
@@ -204,29 +197,25 @@ export function CustomerProfileWidget({
           )}
 
           <div className="profile-meta">
-            {contact.externalOrganization?.name && (
+            {customer.organization && (
               <div className="profile-meta-row">
                 <Building2 size={13} />
                 <span>
-                  {contact.externalOrganization.name}
-                  {region ? ` (${region})` : ""}
+                  {customer.organization}
+                  {customer.region ? ` (${customer.region})` : ""}
                 </span>
               </div>
             )}
-            {contact.workEmail && (
+            {customer.email && (
               <div className="profile-meta-row mono" style={{ fontSize: "0.74rem" }}>
                 <Mail size={13} />
-                <span>{shouldMask ? maskEmail(contact.workEmail) : contact.workEmail}</span>
+                <span>{shouldMask ? maskEmail(customer.email) : customer.email}</span>
               </div>
             )}
-            {(contact.workPhone?.display || contact.cellPhone?.display) && (
+            {customer.phone && (
               <div className="profile-meta-row tabular mono" style={{ fontSize: "0.74rem" }}>
                 <Phone size={13} />
-                <span>
-                  {shouldMask
-                    ? maskPhone(contact.workPhone?.display ?? contact.cellPhone?.display)
-                    : contact.workPhone?.display ?? contact.cellPhone?.display}
-                </span>
+                <span>{shouldMask ? maskPhone(customer.phone) : customer.phone}</span>
               </div>
             )}
           </div>
@@ -282,9 +271,9 @@ export function CustomerProfileWidget({
           <div className="note-list">
             {profile.notes.map((n) => (
               <div key={n.id} className="note-card">
-                <div>{n.noteText}</div>
+                <div>{n.text}</div>
                 <div className="note-meta">
-                  {n.createdBy?.name ?? "Agent"} · {formatShortDate(n.createDate)}
+                  {n.author ?? "Agent"} · {formatShortDate(n.createdAt)}
                 </div>
               </div>
             ))}

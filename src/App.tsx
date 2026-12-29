@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Activity,
-  ExternalLink,
   Eye,
   GripHorizontal,
   Headset,
@@ -17,17 +16,14 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Sun,
-  Terminal,
-  Trash2,
 } from "lucide-react";
 import {
   ResponsiveGridLayout,
   useContainerWidth,
   type Layout,
 } from "react-grid-layout";
-import { api, clearTrace, recordAuditEvent, subscribeTrace, SWAGGER_URL } from "./api";
+import { api } from "./api";
 import { AgentStatusWidget } from "./components/AgentStatusWidget";
-import { CacheTelemetryWidget } from "./components/CacheTelemetryWidget";
 import { ContactHistoryWidget } from "./components/ContactHistoryWidget";
 import { ConversationInspectorWidget } from "./components/ConversationInspectorWidget";
 import { CustomerProfileWidget } from "./components/CustomerProfileWidget";
@@ -42,13 +38,11 @@ import {
   WIDGET_CATALOG,
 } from "./layouts";
 import type {
-  ApiTraceEntry,
   ContactHistoryResponse,
-  ContactProfileResponse,
+  CrmCustomer,
+  CustomerProfileResponse,
   EnrichedInteraction,
-  GenesysCacheStats,
   GenesysConversation,
-  GenesysExternalContact,
   GenesysOrganization,
   GenesysQueue,
   GenesysRecording,
@@ -78,7 +72,12 @@ function loadStoredLayout(fallbackPreset: PresetId): StoredLayoutState {
     if (raw) {
       const parsed = JSON.parse(raw) as StoredLayoutState;
       if (Array.isArray(parsed.layouts) && Array.isArray(parsed.visible)) {
-        return parsed;
+        const validSet = new Set<string>(ALL_WIDGET_IDS);
+        const layouts = parsed.layouts.filter((item) => validSet.has(item.i));
+        const visible = parsed.visible.filter((id) => validSet.has(id));
+        if (layouts.length > 0 && visible.length > 0) {
+          return { layouts, visible, preset: parsed.preset };
+        }
       }
     }
   } catch {
@@ -114,16 +113,12 @@ export default function App() {
   const [theme, setTheme] = useState<"light" | "dark">(() => loadTheme());
   const [editMode, setEditMode] = useState(false);
   const [showWidgetPicker, setShowWidgetPicker] = useState(false);
-  const [showTrace, setShowTrace] = useState(false);
-  const [piiRevealed, setPiiRevealed] = useState(false);
+  const [detailsVisible, setDetailsVisible] = useState(false);
 
-  // Screen-pop simulator
+  // Active call screen-pop simulation
   const [screenPopActive, setScreenPopActive] = useState(false);
   const [recordingPaused, setRecordingPaused] = useState(false);
   const [callSeconds, setCallSeconds] = useState(0);
-
-  // Live API & audit trace
-  const [traceEntries, setTraceEntries] = useState<ApiTraceEntry[]>([]);
 
   const [layoutState, setLayoutState] = useState<StoredLayoutState>(() =>
     loadStoredLayout(persona?.defaultPreset ?? "agent-focus")
@@ -134,7 +129,6 @@ export default function App() {
   const [queues, setQueues] = useState<GenesysQueue[]>([]);
   const [ewtByQueue, setEwtByQueue] = useState<Record<string, number | undefined>>({});
   const [observations, setObservations] = useState<QueueObservationResponse | null>(null);
-  const [cacheStats, setCacheStats] = useState<GenesysCacheStats[]>([]);
 
   const [agentUser, setAgentUser] = useState<GenesysUser | null>(null);
   const [agentPresence, setAgentPresence] = useState<GenesysUserPresence | null>(null);
@@ -143,9 +137,9 @@ export default function App() {
   const [agentSkills, setAgentSkills] = useState<GenesysRoutingSkill[]>([]);
 
   const [searchQuery, setSearchQuery] = useState("");
-  const [contacts, setContacts] = useState<GenesysExternalContact[]>([]);
-  const [selectedContactId, setSelectedContactId] = useState<string | null>(null);
-  const [profile, setProfile] = useState<ContactProfileResponse | null>(null);
+  const [customers, setCustomers] = useState<CrmCustomer[]>([]);
+  const [selectedCrmId, setSelectedCrmId] = useState<string | null>(null);
+  const [profile, setProfile] = useState<CustomerProfileResponse | null>(null);
   const [history, setHistory] = useState<ContactHistoryResponse | null>(null);
 
   const [channelFilter, setChannelFilter] = useState("all");
@@ -156,7 +150,7 @@ export default function App() {
   const [conversation, setConversation] = useState<GenesysConversation | null>(null);
   const [recordings, setRecordings] = useState<GenesysRecording[]>([]);
   const [refreshing, setRefreshing] = useState(false);
-  const [apiError, setApiError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState(false);
 
   const { width, containerRef, mounted } = useContainerWidth({ initialWidth: 1360 });
 
@@ -168,8 +162,6 @@ export default function App() {
       // ignore
     }
   }, [theme]);
-
-  useEffect(() => subscribeTrace(setTraceEntries), []);
 
   useEffect(() => {
     try {
@@ -185,7 +177,7 @@ export default function App() {
     return () => window.clearInterval(id);
   }, [screenPopActive]);
 
-  // Keyboard shortcuts: / focuses contact search, e toggles layout edit, arrows cycle history rows
+  // Keyboard shortcuts: / focuses customer search, e toggles layout edit, arrows cycle history rows
   useEffect(() => {
     if (!persona) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -214,103 +206,88 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [persona, history, selectedInteraction]);
 
-  const refreshCacheStats = useCallback(async () => {
+  const loadWorkspaceBasics = useCallback(async (activePersona: MockPersona) => {
+    setRefreshing(true);
+    setLoadError(false);
     try {
-      const res = await api.getCacheStats();
-      setCacheStats(res.data);
+      const [orgData, queuesData, userData, presData, rStatusData, uQueuesData, uSkillsData] =
+        await Promise.all([
+          api.getOrganization(),
+          api.listAllQueues(),
+          api.getUser(activePersona.userId),
+          api.getUserPresence(activePersona.userId),
+          api.getUserRoutingStatus(activePersona.userId),
+          api.getUserQueues(activePersona.userId),
+          api.getUserSkills(activePersona.userId),
+        ]);
+      setOrg(orgData);
+      setQueues(queuesData);
+      setAgentUser(userData);
+      setAgentPresence(presData);
+      setAgentRoutingStatus(rStatusData);
+      setAgentQueues(uQueuesData.entities ?? []);
+      setAgentSkills(uSkillsData.entities ?? []);
+
+      if (queuesData.length > 0) {
+        const ids = queuesData.map((q) => q.id);
+        const [obsData, ...ewtResults] = await Promise.all([
+          api.queryQueueObservations(ids),
+          ...ids.map((id) => api.getQueueEwt(id)),
+        ]);
+        setObservations(obsData);
+        const map: Record<string, number | undefined> = {};
+        ids.forEach((id, idx) => {
+          map[id] = ewtResults[idx]?.estimatedWaitTimeSeconds;
+        });
+        setEwtByQueue(map);
+      }
     } catch {
-      // non-fatal
+      setLoadError(true);
+    } finally {
+      setRefreshing(false);
     }
   }, []);
-
-  const loadWorkspaceBasics = useCallback(
-    async (activePersona: MockPersona) => {
-      setRefreshing(true);
-      setApiError(null);
-      try {
-        const [orgRes, queuesRes, userRes, presRes, rStatusRes, uQueuesRes, uSkillsRes] =
-          await Promise.all([
-            api.getOrganization(),
-            api.listAllQueues(),
-            api.getUser(activePersona.userId),
-            api.getUserPresence(activePersona.userId),
-            api.getUserRoutingStatus(activePersona.userId),
-            api.getUserQueues(activePersona.userId),
-            api.getUserSkills(activePersona.userId),
-          ]);
-        setOrg(orgRes.data);
-        setQueues(queuesRes.data);
-        setAgentUser(userRes.data);
-        setAgentPresence(presRes.data);
-        setAgentRoutingStatus(rStatusRes.data);
-        setAgentQueues(uQueuesRes.data.entities ?? []);
-        setAgentSkills(uSkillsRes.data.entities ?? []);
-
-        if (queuesRes.data.length > 0) {
-          const ids = queuesRes.data.map((q) => q.id);
-          const [obsRes, ...ewtResults] = await Promise.all([
-            api.queryQueueObservations(ids),
-            ...ids.map((id) => api.getQueueEwt(id)),
-          ]);
-          setObservations(obsRes.data);
-          const map: Record<string, number | undefined> = {};
-          ids.forEach((id, idx) => {
-            map[id] = ewtResults[idx]?.data.estimatedWaitTimeSeconds;
-          });
-          setEwtByQueue(map);
-        }
-        await refreshCacheStats();
-      } catch (e) {
-        setApiError(e instanceof Error ? e.message : "Failed to load Genesys workspace data");
-      } finally {
-        setRefreshing(false);
-      }
-    },
-    [refreshCacheStats]
-  );
 
   useEffect(() => {
     if (!persona) return;
     loadWorkspaceBasics(persona);
   }, [persona, loadWorkspaceBasics]);
 
-  // Contact search
+  // External CRM customer search
   useEffect(() => {
     if (!persona) return;
     let active = true;
     const timer = window.setTimeout(async () => {
       try {
-        const res = await api.listContacts(searchQuery);
+        const list = await api.listCustomers(searchQuery);
         if (!active) return;
-        const list = res.data.entities ?? [];
-        setContacts(list);
-        if (list.length > 0 && (!selectedContactId || !list.some((c) => c.id === selectedContactId))) {
-          setSelectedContactId(list[0].id);
+        setCustomers(list);
+        if (list.length > 0 && (!selectedCrmId || !list.some((c) => c.crmId === selectedCrmId))) {
+          setSelectedCrmId(list[0].crmId);
         }
-        await refreshCacheStats();
-      } catch (e) {
-        if (active) setApiError(e instanceof Error ? e.message : "Contact search failed");
+      } catch {
+        if (active) setLoadError(true);
       }
     }, 150);
     return () => {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [persona, searchQuery, selectedContactId, refreshCacheStats]);
+  }, [persona, searchQuery, selectedCrmId]);
 
-  // Profile & history for selected contact
+  // Profile (External CRM) & history (Genesys externalTag) for selected CRM ID
   useEffect(() => {
-    if (!persona || !selectedContactId) return;
+    if (!persona || !selectedCrmId) return;
     let active = true;
     Promise.all([
-      api.getContactProfile(selectedContactId),
-      api.getContactHistory(selectedContactId, windowDays, channelFilter, queueFilter),
+      api.getCustomerProfile(selectedCrmId),
+      api.getCustomerHistory(selectedCrmId, windowDays, channelFilter, queueFilter),
     ])
-      .then(([profRes, histRes]) => {
+      .then(([profData, histData]) => {
         if (!active) return;
-        setProfile(profRes.data);
-        setHistory(histRes.data);
-        const rows = histRes.data.interactions ?? [];
+        setProfile(profData);
+        setHistory(histData);
+        const rows = histData.interactions ?? [];
         if (rows.length > 0) {
           setSelectedInteraction((prev) =>
             prev && rows.some((r) => r.conversationId === prev.conversationId) ? prev : rows[0]
@@ -320,17 +297,16 @@ export default function App() {
           setConversation(null);
           setRecordings([]);
         }
-        refreshCacheStats();
       })
-      .catch((e) => {
-        if (active) setApiError(e instanceof Error ? e.message : "Failed to load contact history");
+      .catch(() => {
+        if (active) setLoadError(true);
       });
     return () => {
       active = false;
     };
-  }, [persona, selectedContactId, windowDays, channelFilter, queueFilter, refreshCacheStats]);
+  }, [persona, selectedCrmId, windowDays, channelFilter, queueFilter]);
 
-  // Conversation detail + recordings
+  // Conversation details + recordings
   useEffect(() => {
     if (!persona || !selectedInteraction) return;
     let active = true;
@@ -338,19 +314,18 @@ export default function App() {
       api.getConversation(selectedInteraction.conversationId),
       api.getConversationRecordings(selectedInteraction.conversationId),
     ])
-      .then(([convRes, recRes]) => {
+      .then(([convData, recData]) => {
         if (!active) return;
-        setConversation(convRes.data);
-        setRecordings(recRes.data ?? []);
-        refreshCacheStats();
+        setConversation(convData);
+        setRecordings(recData ?? []);
       })
       .catch(() => {
-        // leave prior detail clear
+        // leave prior detail intact
       });
     return () => {
       active = false;
     };
-  }, [persona, selectedInteraction, refreshCacheStats]);
+  }, [persona, selectedInteraction]);
 
   const handleLogin = (chosen: MockPersona) => {
     sessionStorage.setItem(PERSONA_STORAGE_KEY, chosen.userId);
@@ -371,19 +346,12 @@ export default function App() {
   };
 
   const handleSimulateScreenPop = () => {
-    setSelectedContactId("c-9001");
+    setSelectedCrmId("CRM-10482");
     setChannelFilter("all");
     setQueueFilter("all");
     setRecordingPaused(false);
     setCallSeconds(14);
     setScreenPopActive(true);
-    recordAuditEvent("SCREEN_POP", "Inbound call from Sofia Mendes (c-9001) · IVR: sepa_limit_increase");
-  };
-
-  const handleToggleRecording = () => {
-    const next = !recordingPaused;
-    setRecordingPaused(next);
-    recordAuditEvent(next ? "PCI_PAUSE_REC" : "PCI_RESUME_REC", "conv-5001 (active voice call)");
   };
 
   const applyPreset = (preset: PresetId) => {
@@ -426,19 +394,14 @@ export default function App() {
     });
   };
 
-  const handleEvictCache = async (cacheName: string) => {
-    await api.evictCache(cacheName);
-    await refreshCacheStats();
-  };
-
   const visibleLayoutItems = useMemo(
     () => layoutState.layouts.filter((item) => layoutState.visible.includes(item.i)),
     [layoutState]
   );
 
-  const selectedContactName = profile?.contact
-    ? fullName(profile.contact.firstName, profile.contact.lastName)
-    : "contact";
+  const selectedCustomerName = profile?.customer
+    ? fullName(profile.customer.firstName, profile.customer.lastName)
+    : undefined;
 
   if (!persona) {
     return <LoginView onLogin={handleLogin} />;
@@ -451,19 +414,19 @@ export default function App() {
           <CustomerProfileWidget
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
-            contacts={contacts}
-            selectedContactId={selectedContactId}
-            onSelectContact={setSelectedContactId}
+            customers={customers}
+            selectedCrmId={selectedCrmId}
+            onSelectCustomer={setSelectedCrmId}
             profile={profile}
             history={history}
-            piiRevealed={piiRevealed}
-            onTogglePiiReveal={() => setPiiRevealed((v) => !v)}
+            detailsVisible={detailsVisible}
+            onToggleDetails={() => setDetailsVisible((v) => !v)}
           />
         );
       case "contact-history":
         return (
           <ContactHistoryWidget
-            contactName={selectedContactName}
+            contactName={selectedCustomerName ?? "customer"}
             history={history}
             queues={queues}
             selectedConversationId={selectedInteraction?.conversationId ?? null}
@@ -479,10 +442,10 @@ export default function App() {
       case "conversation-inspector":
         return (
           <ConversationInspectorWidget
+            customerName={selectedCustomerName}
             interaction={selectedInteraction}
             conversation={conversation}
             recordings={recordings}
-            onSaved={refreshCacheStats}
           />
         );
       case "agent-status":
@@ -503,8 +466,6 @@ export default function App() {
             observations={observations}
           />
         );
-      case "cache-telemetry":
-        return <CacheTelemetryWidget stats={cacheStats} onEvictOne={handleEvictCache} />;
     }
   };
 
@@ -516,11 +477,11 @@ export default function App() {
             <span className="brand-mark" aria-hidden="true">
               <Headset size={15} />
             </span>
-            <span>Contact History Workspace</span>
+            <span>Agent Workspace</span>
           </div>
           <span className="env-pill">
             <span className="env-dot" aria-hidden="true" />
-            {org?.domain ?? "mypurecloud.ie"}
+            {org?.name ?? "Acme Contact Center"}
           </span>
         </div>
 
@@ -533,25 +494,6 @@ export default function App() {
             <PhoneIncoming size={13} />
             {screenPopActive ? "End Call" : "Simulate Call"}
           </button>
-
-          <button
-            type="button"
-            className={`btn btn-sm${showTrace ? " btn-primary" : ""}`}
-            onClick={() => setShowTrace((v) => !v)}
-            aria-expanded={showTrace}
-          >
-            <Terminal size={13} />
-            API Trace ({traceEntries.length})
-          </button>
-
-          <a
-            className="btn btn-sm"
-            href={SWAGGER_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            OpenAPI <ExternalLink size={12} />
-          </a>
 
           <button
             type="button"
@@ -591,7 +533,7 @@ export default function App() {
             className="btn btn-sm btn-ghost"
             onClick={() => loadWorkspaceBasics(persona)}
             disabled={refreshing}
-            title="Refresh live data"
+            title="Refresh"
           >
             <RefreshCw size={13} />
           </button>
@@ -616,10 +558,11 @@ export default function App() {
         <div className={`screenpop-bar${recordingPaused ? " paused" : ""}`} role="status">
           <div className="screenpop-meta">
             <span className="pulse-dot" aria-hidden="true" />
-            <strong>Inbound Voice · Sofia Mendes</strong>
-            <span className="badge badge-teal">IVR: SEPA Limit Increase</span>
+            <strong>Inbound Call · Sofia Mendes</strong>
+            <span className="badge badge-slate mono">CRM-10482</span>
+            <span className="badge badge-teal">Topic: SEPA Limit Increase</span>
             <span className="badge badge-emerald">
-              <ShieldCheck size={11} /> MFA Verified
+              <ShieldCheck size={11} /> Verified (MFA)
             </span>
             <span className="mono tabular" style={{ fontWeight: 600 }}>
               {formatCompactSec(callSeconds * 1000)}
@@ -630,7 +573,7 @@ export default function App() {
             <button
               type="button"
               className={`btn btn-sm${recordingPaused ? " btn-amber" : ""}`}
-              onClick={handleToggleRecording}
+              onClick={() => setRecordingPaused((p) => !p)}
             >
               {recordingPaused ? <PlayCircle size={13} /> : <PauseCircle size={13} />}
               {recordingPaused ? "Resume Recording" : "Pause Recording (PCI)"}
@@ -640,7 +583,7 @@ export default function App() {
               className="btn btn-sm btn-danger"
               onClick={() => setScreenPopActive(false)}
             >
-              <PhoneOff size={13} /> End
+              <PhoneOff size={13} /> End Call
             </button>
           </div>
         </div>
@@ -650,7 +593,7 @@ export default function App() {
         <div className="edit-banner">
           <span style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", fontWeight: 500 }}>
             <LayoutGrid size={14} />
-            Drag widgets by their grip handle, resize from the bottom-right corner. Saved to localStorage (shortcut: E).
+            Drag widgets by their grip handle or resize from the bottom-right corner. Your layout is saved automatically.
           </span>
           <div className="preset-group">
             {(Object.keys(LAYOUT_PRESETS) as PresetId[]).map((pid) => (
@@ -702,55 +645,7 @@ export default function App() {
         </section>
       )}
 
-      {showTrace && (
-        <section className="trace-drawer" aria-label="Live API and audit trace">
-          <div className="trace-header">
-            <h2>Live API &amp; Audit Trace ({traceEntries.length} events · X-Correlation-Id)</h2>
-            <div style={{ display: "flex", gap: "0.35rem" }}>
-              <button type="button" className="btn btn-sm btn-ghost" onClick={clearTrace}>
-                <Trash2 size={12} /> Clear
-              </button>
-              <button type="button" className="btn btn-sm" onClick={() => setShowTrace(false)}>
-                Close
-              </button>
-            </div>
-          </div>
-          <div className="trace-list">
-            {traceEntries.map((entry) => (
-              <div key={entry.id} className="trace-row">
-                <span style={{ color: "var(--text-muted)" }}>{entry.timestamp}</span>
-                <span
-                  className={`badge ${
-                    entry.kind === "audit"
-                      ? "badge-amber"
-                      : entry.method === "PATCH"
-                        ? "badge-blue"
-                        : entry.method === "DELETE"
-                          ? "badge-rose"
-                          : "badge-teal"
-                  }`}
-                >
-                  {entry.method}
-                </span>
-                <span className="trace-path" title={entry.path}>
-                  {entry.path}
-                </span>
-                <span className="tabular" style={{ textAlign: "right" }}>
-                  {entry.status}
-                </span>
-                <span className="tabular" style={{ textAlign: "right", color: "var(--text-secondary)" }}>
-                  {entry.kind === "audit" ? "—" : `${entry.elapsedMs}ms`}
-                </span>
-                <span className="trace-cid" title={entry.correlationId ?? ""}>
-                  {entry.correlationId ?? "local-audit"}
-                </span>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {apiError && (
+      {loadError && (
         <div
           style={{
             margin: "0.75rem 1.25rem 0",
@@ -763,7 +658,7 @@ export default function App() {
           }}
         >
           <Activity size={13} style={{ verticalAlign: "-2px", marginRight: "0.4rem" }} />
-          Backend API error: {apiError}
+          Unable to load workspace data. Please try refreshing.
         </div>
       )}
 

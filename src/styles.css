@@ -550,69 +550,6 @@ button {
   accent-color: var(--accent);
 }
 
-/* ---------- Live API & Audit Trace Drawer ---------- */
-.trace-drawer {
-  margin: 0.65rem 1rem 0;
-  padding: 0.7rem 0.9rem;
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-sm);
-  max-height: 220px;
-  display: flex;
-  flex-direction: column;
-}
-
-.trace-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  margin-bottom: 0.45rem;
-}
-
-.trace-header h2 {
-  margin: 0;
-  font-size: 0.75rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--text-secondary);
-}
-
-.trace-list {
-  overflow: auto;
-  display: grid;
-  gap: 0.25rem;
-}
-
-.trace-row {
-  display: grid;
-  grid-template-columns: 64px 56px 1fr 56px 56px minmax(120px, 240px);
-  gap: 0.5rem;
-  align-items: center;
-  padding: 0.24rem 0.45rem;
-  border-radius: 4px;
-  background: var(--surface-subtle);
-  font-family: var(--font-mono);
-  font-size: 0.71rem;
-}
-
-.trace-path {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text);
-}
-
-.trace-cid {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-muted);
-  text-align: right;
-}
-
 /* ---------- Grid & Widgets ---------- */
 .dashboard-main {
   flex: 1;
@@ -1126,7 +1063,7 @@ button {
   color: var(--rose);
 }
 
-/* ---------- Agent / Queues / Cache ---------- */
+/* ---------- Agent / Queues ---------- */
 .agent-kv {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1177,34 +1114,6 @@ button {
   display: block;
   font-size: 0.92rem;
   color: var(--text);
-}
-
-.cache-row {
-  display: grid;
-  grid-template-columns: minmax(130px, 1.3fr) 1fr 82px auto;
-  gap: 0.5rem;
-  align-items: center;
-  padding: 0.3rem 0;
-  border-bottom: 1px solid var(--row-border);
-  font-size: 0.73rem;
-}
-
-.cache-row:last-child {
-  border-bottom: 0;
-}
-
-.bar-track {
-  height: 7px;
-  border-radius: 999px;
-  background: var(--surface-hover);
-  overflow: hidden;
-}
-
-.bar-fill {
-  height: 100%;
-  background: var(--accent);
-  border-radius: 999px;
-  transition: width 220ms var(--ease);
 }
 
 .empty-state {

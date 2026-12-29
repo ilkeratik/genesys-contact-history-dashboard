@@ -19,24 +19,23 @@ export function LoginView({ onLogin }: Props) {
             <Headset size={20} />
           </span>
           <div>
-            <h1 id="login-heading">Genesys Cloud Workspace</h1>
+            <h1 id="login-heading">Agent Workspace</h1>
           </div>
         </div>
 
         <p className="login-subtitle">
-          Contact history &amp; customizable agent dashboard backed by{" "}
-          <span className="mono">genesys-cloud-spring-boot-starter</span>.
+          Customer contact history &amp; customizable agent desktop.
         </p>
 
         <div className="login-note">
           <span style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem" }}>
             <ShieldCheck size={15} color="#0f766e" />
-            Mock persona login — no password required
+            Demo workspace — choose a role to sign in (no password required)
           </span>
-          <span className="badge badge-emerald">Sandbox</span>
+          <span className="badge badge-emerald">Demo</span>
         </div>
 
-        <div className="persona-list" role="radiogroup" aria-label="Select mock persona">
+        <div className="persona-list" role="radiogroup" aria-label="Select role">
           {MOCK_PERSONAS.map((p) => {
             const active = p.userId === selectedId;
             return (
@@ -78,14 +77,7 @@ export function LoginView({ onLogin }: Props) {
         </button>
 
         <div className="login-footer">
-          <span className="mono">mypurecloud.ie · WireMock</span>
-          <a
-            href="https://github.com/ilkeratik/genesys-cloud-spring-boot-starter"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Backend API repo ↗
-          </a>
+          <span>EU Data Residency · External CRM Lookup</span>
         </div>
       </section>
     </main>

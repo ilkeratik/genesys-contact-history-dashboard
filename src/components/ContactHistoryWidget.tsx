@@ -1,5 +1,4 @@
 import { Download, Mail, MessageCircle, MessageSquare, PhoneCall } from "lucide-react";
-import { recordAuditEvent } from "../api";
 import type { ContactHistoryResponse, EnrichedInteraction, GenesysQueue } from "../types";
 import { exportHistoryCsv, formatChannel, formatDurationMs, formatShortDate } from "../utils/format";
 
@@ -52,7 +51,6 @@ export function ContactHistoryWidget({
 
   const handleExport = () => {
     exportHistoryCsv(contactName, rows);
-    recordAuditEvent("EXPORT_CSV", `${rows.length} interactions for ${contactName}`);
   };
 
   return (
@@ -111,7 +109,7 @@ export function ContactHistoryWidget({
             disabled={rows.length === 0}
             title="Export filtered interactions to CSV"
           >
-            <Download size={12} /> CSV
+            <Download size={12} /> Export CSV
           </button>
         </div>
       </div>
@@ -126,11 +124,11 @@ export function ContactHistoryWidget({
         <table className="data-table">
           <thead>
             <tr>
-              <th>Time (UTC)</th>
+              <th>Date &amp; Time</th>
               <th>Channel</th>
               <th>Queue</th>
               <th className="hide-narrow">Agent</th>
-              <th>Handle</th>
+              <th>Duration</th>
               <th className="hide-narrow">Wrap-up</th>
             </tr>
           </thead>

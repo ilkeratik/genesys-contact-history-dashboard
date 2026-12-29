@@ -13,8 +13,7 @@ export type WidgetId =
   | "contact-history"
   | "conversation-inspector"
   | "agent-status"
-  | "queue-health"
-  | "cache-telemetry";
+  | "queue-health";
 
 export type PresetId = "agent-focus" | "supervisor" | "compact";
 
@@ -36,43 +35,39 @@ export interface GenesysPage<T> {
   pageCount?: number;
 }
 
-export interface PhoneNumber {
-  display?: string;
-  e164?: string;
-}
-
-export interface GenesysExternalContact {
-  id: string;
-  firstName?: string;
-  lastName?: string;
-  middleName?: string;
+export interface CrmCustomer {
+  crmId: string;
+  firstName: string;
+  lastName: string;
   title?: string;
-  workEmail?: string;
-  personalEmail?: string;
-  workPhone?: PhoneNumber;
-  cellPhone?: PhoneNumber;
-  externalOrganization?: { id?: string; name?: string };
-  modifyDate?: string;
-  createDate?: string;
-  customFields?: Record<string, unknown>;
+  organization?: string;
+  email?: string;
+  phone?: string;
+  tier?: string;
+  region?: string;
+  accountCode?: string;
+  preferredChannel?: string;
+  verificationStatus?: string;
+  verificationMethod?: string;
+  updatedAt?: string;
 }
 
-export interface GenesysContactNote {
+export interface CrmNote {
   id: string;
-  entityId?: string;
-  noteText?: string;
-  createDate?: string;
-  modifyDate?: string;
-  createdBy?: { id?: string; name?: string };
+  crmId: string;
+  text: string;
+  author?: string;
+  createdAt?: string;
 }
 
-export interface ContactProfileResponse {
-  contact: GenesysExternalContact;
-  notes: GenesysContactNote[];
+export interface CustomerProfileResponse {
+  customer: CrmCustomer;
+  notes: CrmNote[];
 }
 
 export interface EnrichedInteraction {
   conversationId: string;
+  externalTag?: string;
   startTime?: string;
   endTime?: string;
   mediaType: string;
@@ -95,19 +90,8 @@ export interface EnrichedInteraction {
   heldTimeMs?: number;
 }
 
-export interface ApiTraceEntry {
-  id: number;
-  kind: "api" | "audit";
-  method: string;
-  path: string;
-  status: number | string;
-  elapsedMs: number;
-  correlationId: string | null;
-  timestamp: string;
-}
-
 export interface ContactHistoryResponse {
-  contactId: string;
+  crmId: string;
   interval: string;
   windowDays: number;
   totalInteractions: number;
@@ -128,6 +112,7 @@ export interface ConversationParticipant {
 
 export interface GenesysConversation {
   id: string;
+  externalTag?: string;
   startTime?: string;
   endTime?: string;
   address?: string;
@@ -179,7 +164,6 @@ export interface GenesysQueue {
 export interface GenesysRoutingSkill {
   id: string;
   name: string;
-  proficiency?: number;
   state?: string;
 }
 
@@ -195,15 +179,6 @@ export interface QueueObservationResult {
 
 export interface QueueObservationResponse {
   results?: QueueObservationResult[];
-}
-
-export interface GenesysCacheStats {
-  name: string;
-  estimatedSize: number;
-  hitCount: number;
-  missCount: number;
-  hitRate: number;
-  evictionCount: number;
 }
 
 export interface GenesysOrganization {
