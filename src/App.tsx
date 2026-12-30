@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Activity, Clock, FileText, Gauge, Headset, UserCircle2 } from "lucide-react";
-import { ResponsiveGridLayout, useContainerWidth } from "react-grid-layout";
+import { ResponsiveGridLayout } from "react-grid-layout";
 import { AgentStatusWidget } from "./components/AgentStatusWidget";
 import { ContactHistoryWidget } from "./components/ContactHistoryWidget";
 import { ConversationInspectorWidget } from "./components/ConversationInspectorWidget";
@@ -11,6 +11,7 @@ import { LoginView } from "./components/LoginView";
 import { QueueHealthWidget } from "./components/QueueHealthWidget";
 import { WidgetCard } from "./components/ui/WidgetCard";
 import { useDashboardLayout } from "./hooks/useDashboardLayout";
+import { useElementWidth } from "./hooks/useElementWidth";
 import { useTheme } from "./hooks/useTheme";
 import { useWorkspaceData } from "./hooks/useWorkspaceData";
 import {
@@ -49,7 +50,7 @@ export default function App() {
   const { theme, toggleTheme } = useTheme();
   const layout = useDashboardLayout(persona?.defaultPreset ?? "agent-focus");
   const data = useWorkspaceData(persona);
-  const { width, containerRef, mounted } = useContainerWidth({ initialWidth: 1360 });
+  const { width, containerRef, mounted } = useElementWidth();
   const isMobile = mounted && width < MOBILE_BREAKPOINT;
 
   // Exit edit mode automatically when switching to mobile so desktop grid positions remain intact

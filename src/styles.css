@@ -553,6 +553,9 @@ button {
 /* ---------- Grid & Widgets ---------- */
 .dashboard-main {
   flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow-x: hidden;
   padding: 0.75rem 1rem 1.5rem;
   width: 100%;
   max-width: 1680px;
